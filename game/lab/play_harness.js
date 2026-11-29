@@ -37,7 +37,56 @@
     if (gpu && C.fast) Object.defineProperty(gpu, 'gpuMs', { get: () => ({ all: 3 }), set: () => {} });
     H.render0 = renderer.render.bind(renderer); if (C.noRender) renderer.render = () => {};
     H.shots = {}; H.shot = () => { drawDebris(performance.now() + 1000); H.render0(scene, cam); H.shots[H.f - H.f0] = cv.toDataURL('image/jpeg', 0.85); };
+    if (C.track) H.trackInstall();
     H.f0 = H.f; H.gate = true;
+  };
+  // ---- tracking (C.track; 30 Nov: "a building bends, then is static again; performance worse; debris dancing,
+  // changing its form"): what the page does each frame, and what each resting piece of debris is and is drawn as
+  H.trackInstall = () => {
+    const c = H.cnt = { view: 0, viewFloats: 0, remesh: 0, statics: 0, staticShapes: 0, added: 0, broke: 0, jobs: {}, engineMs: 0, pumpMs: 0 };
+    const wrap = (name, f) => { const g0 = window[name]; if (typeof g0 !== 'function') { H.log.push('track: no ' + name); return; } window[name] = function (...a) { f(a); return g0.apply(this, a); }; };
+    wrap('showView', a => { if (a[0] && !(a[0][0] === 0 && a[0][1] === 0)) { c.view++; c.viewFloats += a[0].length; } });
+    wrap('chunkMesh', () => { c.remesh++; });
+    wrap('applyStatic', a => { c.statics++; c.staticShapes += (a[0] && a[0].length) || 0; });
+    wrap('addPieces', a => { c.added += (a[0] && a[0].length) || 0; });
+    wrap('finishInner', a => { const r = a[0]; c.jobs[r.op] = (c.jobs[r.op] || 0) + 1; c.engineMs += r.ms || 0; });
+    H.trk = []; H.bod = new Map(); H.par = new Map(); H.dance = { shapes: 0, drawn: 0, moved: 0, pMoved: 0, pTurned: 0, ex: [] };
+  };
+  H.track = () => {
+    const c = H.cnt, f = H.f - H.f0;
+    // bodies: what each is (its shapes) and how the last read-back draws it; counted once it has been still 30 frames
+    const r = snapCur, drawn = new Map();
+    if (r && gpu) { const n = r.pose.length / 10; for (let k = 0; k < n; k++) { const sh = gpu.shapes[r.slots[k] - 1]; if (!sh || sh.dead) continue; const o = k * 10; let e = drawn.get(sh.body); if (!e) drawn.set(sh.body, e = []); e.push(r.slots[k], r.hulls ? r.hulls[k] : 0, Math.round(r.pose[o + 7] * 1000), Math.round(r.pose[o + 8] * 1000), Math.round(r.pose[o + 9] * 1000)); } }
+    let still = 0;
+    if (gpu && lastBodies && lastVel) for (let i = 2; i <= gpu.n; i++) {
+      const b = gpu.bodies[i - 1]; if (!b || b.dead || b.ball) { H.bod.delete(i); continue; }
+      const o = (i - 1) * 7, vo = (i - 1) * 3; if (o + 6 >= lastBodies.length) continue;
+      const sp = Math.hypot(lastVel[vo], lastVel[vo + 1], lastVel[vo + 2]);
+      const sig = (gpu.bodyShapes.get(i) || []).map(sl => { const s = gpu.shapes[sl - 1]; return s && !s.dead ? sl + ':' + (s.hull || 0) + ':' + s.h.map(x => Math.round(x * 1000)).join('x') : ''; }).join('|');
+      const dsig = (drawn.get(i) || []).join(',');
+      const pos = [lastBodies[o], lastBodies[o + 1], lastBodies[o + 2], lastBodies[o + 3], lastBodies[o + 4], lastBodies[o + 5], lastBodies[o + 6]];
+      let e = H.bod.get(i);
+      if (!e || e.gen !== b) { H.bod.set(i, e = { gen: b, rest: 0, sig, dsig, pos }); continue; }
+      e.rest = sp < 0.02 ? e.rest + 1 : 0;
+      if (e.rest > 30) {
+        still++;
+        const d = Math.hypot(pos[0] - e.pos[0], pos[1] - e.pos[1], pos[2] - e.pos[2]), q = 1 - Math.abs(pos[3] * e.pos[3] + pos[4] * e.pos[4] + pos[5] * e.pos[5] + pos[6] * e.pos[6]);
+        if (sig !== e.sig) { H.dance.shapes++; if (H.dance.ex.length < 12) H.dance.ex.push({ f, body: i, what: 'shapes', was: e.sig.slice(0, 80), now: sig.slice(0, 80) }); }
+        if (dsig !== e.dsig && dsig && e.dsig) { H.dance.drawn++; if (H.dance.ex.length < 12) H.dance.ex.push({ f, body: i, what: 'drawn', was: e.dsig.slice(0, 80), now: dsig.slice(0, 80) }); }
+        if (d > 0.002 || q > 1e-6) { H.dance.moved++; if (H.dance.ex.length < 12) H.dance.ex.push({ f, body: i, what: 'moved', mm: +(d * 1000).toFixed(1), turn: +q.toExponential(1), speed: +sp.toFixed(4) }); }
+      }
+      e.sig = sig; if (dsig) e.dsig = dsig; e.pos = pos;
+    }
+    // crumbs asleep (state 2): where and how turned the read-back has them
+    const pr = r && r.parts; let pStill = 0;
+    if (pr && pr.list) for (const i of pr.list) {
+      const d = pr.data, o = i * 12, inf = pInfo[i]; if (!inf || inf.dead) continue;
+      const cur = [d[o], d[o + 1], d[o + 2], d[o + 6], d[o + 7], d[o + 8], d[o + 9], d[o + 10], inf.gen];
+      const e = H.par.get(i);
+      if (e && e[8] === cur[8] && e[7] === 2 && cur[7] === 2) { pStill++; if (Math.hypot(cur[0] - e[0], cur[1] - e[1], cur[2] - e[2]) > 0.002) H.dance.pMoved++; if (1 - Math.abs(cur[3] * e[3] + cur[4] * e[4] + cur[5] * e[5] + cur[6] * e[6]) > 1e-6) H.dance.pTurned++; }
+      H.par.set(i, cur);
+    }
+    H.trk.push([f, structMoving ? 1 : 0, +(structSag * 1000).toFixed(2), gpu ? gpu.stats.awake : 0, gpu ? gpu.stats.pActive : 0, stepsDone, c.view, c.viewFloats, c.remesh, c.statics, c.staticShapes, c.added, (c.jobs.structure || 0), (c.jobs.impacts || 0), Math.round(c.engineMs), still, pStill, H.dance.shapes, H.dance.drawn, H.dance.moved, H.dance.pMoved, H.dance.pTurned, structWearing || 0, +(structRatio || 0).toFixed(3), debrisCapped || 0]);
   };
   async function tick() {
     if (H.gate) {
@@ -63,6 +112,7 @@
     if (H.gate && (C.shots || []).includes(H.f - H.f0)) { try { H.shot(); } catch (e) { H.log.push('shot: ' + e.message); } }
     // (every frame: is less drawn than exists, and for how many frames running)
     if (H.gate && H.sample && !C.noGpu) { try { const x = H.sample(), d = (x.statDrawn + x.drawnB + x.drawnP) - (x.stat + x.bod + x.par); H.def = H.def || { run: 0, longest: 0, worst: 0, frames: 0, at: 0 }; if (d < -0.05) { H.def.run++; H.def.frames++; H.def.worst = Math.min(H.def.worst, d); if (H.def.run > H.def.longest) { H.def.longest = H.def.run; H.def.at = x.f; } } else H.def.run = 0; } catch (e) {} }
+    if (H.gate && C.track && H.trk) { try { H.track(); } catch (e) { if (H.log.length < 20) H.log.push('track: ' + e.message + ' ' + String(e.stack).split('\n')[1]); } }
     if (H.gate && H.sample && (H.f - H.f0) % H.every === 0) { try { H.samples.push(H.sample()); } catch (e) { H.log.push('sample: ' + e.message); } }
     if (H.gate && H.f - H.f0 >= H.stopAt) { H.done = true; return; }
     setTimeout(tick, H.gate ? 0 : 16);
