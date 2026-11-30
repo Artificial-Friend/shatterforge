@@ -15,7 +15,7 @@ function labInstall() {
   L.bodyVol = new Map(); L.partVol = new Map(); L.gpuVol = 0; L.balls = new Set();
   // (what the page still asks of the GPU in the last second of a run: any of these makes a step that cannot be
   // skipped, settled or not)
-  if (!gpu.__labCalls) { gpu.__labCalls = true; for (const k of ['addBodies', 'setStaticShape', 'killBody', 'setSnap', 'breakBody', 'setVelocity', 'wakeAll', 'addParticles', 'killParticle', 'killShape']) { const f0 = gpu[k].bind(gpu); gpu[k] = (...a) => { const L = LAB; if (L.on && L.spec && L.f > L.spec.frames - 60) { L.lateCalls = L.lateCalls || {}; L.lateCalls[k] = (L.lateCalls[k] || 0) + 1; } return f0(...a); }; } }
+  if (!gpu.__labCalls) { gpu.__labCalls = true; /*TMPDBG*/ { let _i = gpu.inputs; Object.defineProperty(gpu, 'inputs', { get: () => _i, set: v => { if (window.__dbg && LAB.f > 380) console.warn('IN ' + LAB.f + ' ' + new Error().stack.split('\n').slice(2, 5).map(x => x.trim().slice(0, 60)).join(' < ')); _i = v; } }); } /*TMPDBG*/ for (const k of ['addBodies', 'setStaticShape', 'killBody', 'setSnap', 'breakBody', 'setVelocity', 'wakeAll', 'addParticles', 'killParticle', 'killShape']) { const f0 = gpu[k].bind(gpu); gpu[k] = (...a) => { const L = LAB; if (L.on && L.spec && L.f > L.spec.frames - 60) { L.lateCalls = L.lateCalls || {}; L.lateCalls[k] = (L.lateCalls[k] || 0) + 1; } return f0(...a); }; } }
   // (a piece weighs on the GPU what it weighs in the engine: the worst ratio, and what it was)
   L.massWorst = 1; L.massChecked = 0;
   window.__labMass = (body, piece) => {
