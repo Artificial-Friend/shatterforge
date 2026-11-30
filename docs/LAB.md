@@ -1437,11 +1437,19 @@ Six ground columns of the market hall shot out with the engineer's view on, 70 s
 
 | | Build of 25 November | Now |
 | --- | --- | --- |
-| The structure busy (moving or wearing) until | 70 s, the end of the run (6 joints wearing) | 24.7 s |
+| The structure busy (moving or wearing) until | 70 s, the end of the run (6 joints wearing) | 24.8 s |
 | Structure jobs in the last 10 s | 40 | 10 (one a second carries the rubble's weight) |
-| Views written, chunks meshed in the last 10 s | BEFORE_VW | 0, 0 |
-| The longest a chunk's mesh waited | BEFORE_WAIT | 0 frames |
-| Engine time, page JS over the 70 s | BEFORE_MS | 48,360 ms, 6,884 ms |
+| Views written, chunks meshed in the last 10 s | 0, 0 | 0, 0 |
+| The longest a chunk's mesh waited | 3,566 frames | 0 frames |
+| Engine time, page JS in the last 10 s | 1,186 ms, 101 ms | 629 ms, 62 ms |
+| Engine time, page JS over the 70 s | 51,502 ms, 6,125 ms | 52,760 ms, 8,814 ms |
+| Chunks meshed over the 70 s | 673 | 1,080 |
+
+Both columns are one run each of `play_check bend` on the software GPU, the same day (`lab-results/play_bend_before.json`,
+`lab-results/play_bend.json`). Over the whole run the new build is not cheaper: it meshes a chunk when the engine
+answers instead of holding it (1,080 meshes for 673), 2.7 s more page JS in 70 s. It is cheaper once the building
+rests, which the old one never did. The same case without the view (`play_check still`, 60 s): a chunk's mesh
+waited 2,624 frames before, 0 now; the structure busy until 16.4 s before, 14.3 s now.
 
 **The view stood still while the building worked.** A chunk's new mesh waited for the debris read-back that
 would show what left the building. With the GPU world asleep the page neither steps nor reads, so what the
