@@ -6466,7 +6466,6 @@ function labOnRead(r, pr) {
   L.launchesSeen = L.launches;
   if (burst && (L.bursts = L.bursts || []).length < 2) L.bursts.push({ f, gain_J: Math.round(gain), ring: L.ring.slice(), impacts: (L.recentImpacts || []).slice() });
   // optional trace: every body made in the window, and the biggest one, at each read-back within it
-  /*TMPDBG*/ if (window.__dbg && f >= 380 && f % 15 === 0 && r.sleeping) { const o = []; for (let b = 2; b <= nb; b++) { const gb = at[b - 1]; if (!gb || gb.dead || r.sleeping[b - 1]) continue; o.push([b, +(gb.labVol || 0).toFixed(2), +r.body[(b - 1) * 7 + 1].toFixed(3), +Math.hypot(r.vel[(b - 1) * 3], r.vel[(b - 1) * 3 + 1], r.vel[(b - 1) * 3 + 2]).toFixed(3), r.ang ? +Math.hypot(r.ang[(b - 1) * 3], r.ang[(b - 1) * 3 + 1], r.ang[(b - 1) * 3 + 2]).toFixed(3) : 0].join(' ')); } console.warn('AW ' + f + ' | ' + o.join(' | ')); } /*TMPDBG*/
   const tr = L.traceWin;
   if (tr && f >= tr[0] && f <= tr[1]) {
     let big = 0, bigV = 0;
