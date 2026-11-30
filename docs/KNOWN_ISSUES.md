@@ -26,6 +26,7 @@ reported or found until the reporter confirms it gone on their machine.
 | KI-10 | Lab scenarios failing since 19 Nov | found 19 Nov | Each its own: docs/LAB.md, 19 Nov; docs/GPU.md, "Still to do". Not rerun since the structure's rules changed on 30 Nov | lab `complex`, lab `qoffice`, lab `qchimney`, lab `qglass`, lab `rubble`, lab `masonry`, lab `mixed`, lab `timber`, lab `city`, lab `debriscap` | open |
 | KI-11 | A worker that answers after 15 s could become the engine without the settings | found 24 Nov (in the code) | fixed by ending the worker | none (rule 2 not met) | fixed, **unguarded** |
 | KI-12 | Nothing has been measured on a real GPU since 9 November | standing | The only GPU here is a software one | reports under `bench/` | open; needs the reporter's machine |
+| KI-13 | The player-path check is not the same run to run: three runs of `play_check still` on one build had the structure busy until 13.3, 15.2 and 18.3 s, and one had a joint wear through at 16 s where the others had none wearing | found 30 Nov | Not known. The lab is the same run to run (`collapse --twice`); the player's path has the worker, the page's own pacing and read-backs that arrive in the order the browser resolves them | none: its limits are written to hold for every run | open |
 
 ## KI-1, KI-2, KI-3: what was found on 30 November
 
