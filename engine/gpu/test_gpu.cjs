@@ -6,7 +6,7 @@ const { chromium } = require(process.env.PW || 'playwright');
 const fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '..', '..');
 const wasm = fs.readFileSync(path.join(root, 'target/wasm32-unknown-unknown/release/sf_demo.wasm')).toString('base64');
-const ALL = ['box', 'determinism', 'stack', 'column', 'bounce', 'incline', 'wall', 'bullet', 'passby', 'wedge', 'sleeper', 'crushgive', 'crushride', 'hardland', 'stumpland', 'crumbpop', 'crumbnest', 'wokenstill', 'wokenheap', 'pinched', 'tread', 'snapmass', 'crumbrest', 'beam', 'plate', 'sleep', 'pile', 'events', 'paircount', 'reuse', 'inherit', 'particles', 'pland', 'heapcreep', 'pilesleep', 'farwake', 'wakenear', 'spin', 'stuck', 'chain', 'rubble', 'sandwich', 'compound', 'crush', 'pinch', 'landing', 'bound', 'stumps', 'wakeup', 'snap', 'hulls', 'hullpairs', 'hullthrow', 'redpairs', 'freehull', 'freehullp'];  // 'bouncedbg' traces a bounce
+const ALL = ['box', 'determinism', 'stack', 'column', 'bounce', 'incline', 'wall', 'bullet', 'passby', 'wedge', 'sleeper', 'crushgive', 'crushride', 'hardland', 'stumpland', 'crumbpop', 'crumbnest', 'wokenstill', 'wokenheap', 'lightwake', 'pinched', 'tread', 'snapmass', 'crumbrest', 'beam', 'plate', 'sleep', 'pile', 'events', 'paircount', 'reuse', 'inherit', 'particles', 'pland', 'heapcreep', 'pilesleep', 'farwake', 'wakenear', 'spin', 'stuck', 'chain', 'rubble', 'sandwich', 'compound', 'crush', 'pinch', 'landing', 'bound', 'stumps', 'wakeup', 'snap', 'hulls', 'hullpairs', 'hullthrow', 'redpairs', 'freehull', 'freehullp'];  // 'bouncedbg' traces a bounce
 // (heap is out of the default run since 18 November: it fails, a known problem written down in docs/GPU.md,
 // "Still to do": the slab lands corner first on the heap and rocks, its centre up at 1.04 m/s for a limit of 0.76.
 // Run it by name: node engine/gpu/test_gpu.cjs heap)
@@ -1278,6 +1278,39 @@ const scenes = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
       const r1 = await w.readPose(), moved = Math.hypot(r1.body[0] - r0.body[0], r1.body[1] - r0.body[1], r1.body[2] - r0.body[2]);
       w.destroy();
       check('wokenstill', before === 0 && blockAsleep === 1 && woke === 1 && most === 0 && moved < 0.001, { crumbs_awake_before: before, block_asleep_before: blockAsleep, block_was_woken: woke, crumbs_awake_most: most, crumbs_awake_each_2_frames: each, crumbs_touching_the_block_awake_most: touching, block_moved_m: +moved.toFixed(5) });
+    }
+    if (scenes.includes('lightwake')) {
+      // Who may wake a sleeping body. Until 30 Nov anything touching it at over 0.25 m/s did, whatever its mass:
+      // lab collapse, 30 Nov, frame 472, a 923 kg piece sliding off at 0.32 m/s (speed and spin at its radius) woke
+      // the 130 t part it leaned against; that part, lying 2.2 cm deep in its heap since the 296 t part on it fell
+      // asleep (frame 336 to 354), rose 2.3 cm in 28 frames: 2 energy gains, 2,235 crumbs awake at 10 s. Now the
+      // mover must be able to move the sleeper: the speed the two would share, v m / (m + M), over the speed of a
+      // body counted at rest (sleep distance / sleep time, 1 cm/s), or it must be under the sleeper (it carries it).
+      // (a) a 19 kg box at 2 m/s into the side of a 9.6 t block asleep: 0.004 m/s shared, the block sleeps on
+      //     (woken before); a 1,229 kg box at 2 m/s: 0.23 m/s shared, woken.
+      // (b) a 2.9 t slab asleep across two blocks, a 19 kg box thrown up at 2 m/s against its underside (0.013 m/s
+      //     shared at 2 m/s, less as it rises): what is under a sleeper may be what carries it, and one whose
+      //     support leaves must not hang in the air, so from below any mover over 0.25 m/s wakes it.
+      const mk = async (bodies) => GpuWorld.create(dev, bodies, { substeps: 12, sleep: true, maxBodies: 8, maxShapes: 16 });
+      const box = (p, h, v = [0, 0, 0]) => ({ shapes: [{ p, q: [0, 0, 0, 1], h: [h, h, h], mat: MAT.concrete }], v, w: [0, 0, 0] });
+      const pose = async (w) => { await dev.queue.onSubmittedWorkDone(); await settle(); return w.readPose(); };
+      const hit = async (h) => {
+        const w = await mk([{ shapes: [{ p: [0, 0.5, 0], q: [0, 0, 0, 1], h: [1, 0.5, 1], mat: MAT.concrete }], v: [0, 0, 0], w: [0, 0, 0] }]);
+        for (let f = 0; f < 150; f++) w.step(1 / 60);
+        const r0 = await pose(w); w.addBodies([box([-1.15 - h, Math.max(0.5, h + 0.05), 0], h, [2, 0, 0])]);
+        let woke = 0; for (let f = 1; f <= 90; f++) { w.step(1 / 60); if (f % 3 === 0) { const r = await pose(w); if (!r.sleeping[0]) woke = 1; } }
+        const r1 = await pose(w); w.destroy();
+        return { asleep_before: r0.sleeping[0], woken: woke, moved_m: +Math.hypot(r1.body[0] - r0.body[0], r1.body[1] - r0.body[1], r1.body[2] - r0.body[2]).toFixed(4) };
+      };
+      const light = await hit(0.1), heavy = await hit(0.4);
+      const w = await mk([box([-1.5, 0.5, 0], 0.5), box([1.5, 0.5, 0], 0.5), { shapes: [{ p: [0, 1.155, 0], q: [0, 0, 0, 1], h: [2, 0.15, 1], mat: MAT.concrete }], v: [0, 0, 0], w: [0, 0, 0] }]);
+      for (let f = 0; f < 240; f++) w.step(1 / 60);
+      const r0 = await pose(w); w.addBodies([box([0, 0.75, 0], 0.1, [0, 2, 0])]);
+      let woke = 0; for (let f = 1; f <= 60; f++) { w.step(1 / 60); if (f % 3 === 0) { const r = await pose(w); if (!r.sleeping[2]) woke = 1; } }
+      w.destroy();
+      const slab = { asleep_before: r0.sleeping[2], woken: woke };
+      check('lightwake', light.asleep_before === 1 && light.woken === 0 && light.moved_m < 0.001 && heavy.asleep_before === 1 && heavy.woken === 1 && slab.asleep_before === 1 && slab.woken === 1,
+        { light_19kg_at_2ms: light, heavy_1229kg_at_2ms: heavy, slab_hit_from_below_19kg: slab });
     }
     if (scenes.includes('wokenheap')) {
       // The other side of wokenstill: a block (21.6 t) asleep ON a heap of 400 sleeping crumbs over a sleeping slab,
