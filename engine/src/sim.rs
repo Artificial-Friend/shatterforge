@@ -1019,7 +1019,7 @@ impl Sim {
                 // rest: each change woke its lot, which stepped, settled and rested again, 3 solves and its whole
                 // view written, for as long as the joint wore, minutes at 0.71 of its strength.
                 // quarter::tests::a_cut_building_rests.)
-                let q = (wear * WEAR_STEPS as f32).floor() / WEAR_STEPS as f32;
+                let q = ((wear * WEAR_STEPS as f32) as u32) as f32 / WEAR_STEPS as f32;   // (no_std: no floor)
                 self.b.jdmg[ju] = (d & 1) | (((q * 127.0) as u8).min(127) << 1);
             }
         }
