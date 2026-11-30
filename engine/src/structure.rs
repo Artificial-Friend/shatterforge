@@ -291,6 +291,8 @@ impl Warm {
     /// the largest displacement of any cell (m)
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
     pub fn max_disp(&self) -> f64 { self.0.values().map(|x| sqrt64(x[0] * x[0] + x[1] * x[1] + x[2] * x[2])).fold(0.0, f64::max) }
+    /// the largest rotation of any cell (rad)
+    pub fn max_turn(&self) -> f64 { self.0.values().map(|x| sqrt64(x[3] * x[3] + x[4] * x[4] + x[5] * x[5])).fold(0.0, f64::max) }
     /// a cell's displacement and rotation (brick, cell corner x, z ticks)
     pub fn get(&self, k: &(u32, i32, i32)) -> Option<&[f64; 6]> { self.0.get(k) }
 }
@@ -356,11 +358,6 @@ pub struct Dyn {
     pub cut: usize,
     /// asked for (`want_cells`): the free cells after the last step, for the page's view of the structure:
     /// (brick, corner x, z; far corner x, z (ticks); centre (m); displacement (m) and rotation (rad))
-    /// diagnostics of the rest (30 Nov): at the last rest, the most a cell was left out of balance over what the rest
-    /// may write off for it (above 1: the rest left a force on it), that cell's imbalance over the largest load and
-    /// over its own load; at the last step from rest that was not quiet, the most out of balance over the noise
-    pub diag: [f64; 4],
-    pub dbg: alloc::string::String,
     pub want_cells: bool,
     /// the view of this lot has been written since it was last asked for (`Sim::view_out`): a lot at rest is
     /// not written again
@@ -441,8 +438,6 @@ pub const DYN_RHO: f64 = 0.5;
 /// A structure with no cell moving and no cell out of balance by more than this share of its largest load is at
 /// rest, and its step is not solved; see `analyse_dyn`.
 pub const DYN_QUIET: f64 = 1.0e-3;
-/// experiments (30 Nov)
-pub static DBG: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 /// A calm structure with no more than this share of its largest load out of balance on any cell is at rest (the
 /// solve at rest leaves 1.5% on the 12-storey tower); with more it settles: steps of `DYN_SETTLE_H` s from rest,
 /// `DYN_SETTLE_MAX` at most in a row.
@@ -485,6 +480,16 @@ pub const DYN_SETTLE_MOVE: f64 = 0.05;
 /// structure solved at rest fails 2 joints and sends none: cracked pieces by the holes, hanging by their softened
 /// joints, sag past the range and stay.
 pub const DYN_WATCH: f64 = 0.15;
+/// How far a cell may be from where it was built and still be part of the standing structure: 0.15 rad and 1 m.
+/// Past steel's ductility of 0.12 rad no joint of the model holds a part, and 1 m is that turn over an 8 m span; the
+/// springs are small-turn springs, 1% out at 0.15 rad. `DYN_TURN` and `DYN_MOVE` are measured from where a cell last
+/// rested, and a cell that creeps (slower than `DYN_REST_CELL`, or under a quarter of a range in 0.3 s) rests anew
+/// where it is: without a bound from the built place, a part hinging down slowly on yielded joints stayed
+/// structure however far it went. 30 Nov: the Quarter's villa, three ground columns shot out, had cells 9.4 m from
+/// where they were built and a plastic turn of 0.5 rad, drawn in the engineer's view as a building bending
+/// (quarter::tests::a_cut_building_rests).
+pub const DYN_FAR_TURN: f64 = 0.15;
+pub const DYN_FAR_MOVE: f64 = 1.0;
 /// the ratio given to a joint cut because one side has left the structure (so that it goes first)
 pub const DYN_CUT: f32 = 1.0e3;
 impl Dyn {
@@ -736,6 +741,7 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
     // impulse and a hit in one step 7/6: the step after counted the first one's acceleration again by 1 - gamma.
     // dyn_closed: a_free_strip_hit_in_the_middle_leaves_with_the_impulse, a_mass_arriving_at_speed_peaks_as_a_mass_dropped.)
     let first = dynamic && dy.as_ref().unwrap().vel.is_empty() && dy.as_ref().unwrap().kicks.is_empty();
+    let had_kicks = dy.as_ref().map_or(false, |d| !d.kicks.is_empty());
     // (the damping: the material's, or none for a test of the step itself)
     let (damp_m, damp_k) = if dy.as_ref().map_or(false, |d| d.undamped) { (0.0, 0.0) } else { (DYN_DAMP, DYN_DAMP_K) };
     // (the step's length: a settling step is `DYN_SETTLE_H`)
@@ -818,8 +824,7 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
     };
     let mut sd = 1.0;
     let scale: Vec<[f64; 6]> = if dynamic { let mut v = loads.clone(); v.push([0.0; 6]); v } else { Vec::new() };
-    let (mut rested, mut settle_was) = (false, 0usize);
-    let mut quiet = false; let mut unquiet = -1.0f64; let mut dbg_s = alloc::string::String::new(); let dbg_pl: Vec<usize> = (0..nl).filter(|&l| dy.as_ref().map_or(false, |d| d.plastic.contains_key(&lkey(l)))).collect();
+    let mut quiet = false;
     if dynamic {
         let d = dy.as_ref().unwrap();
         let h = hs;
@@ -862,15 +867,6 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
         f = rhs_of(&springs, &m6, &vn, &an, &xn, &xp, &vp, sd);
         // nothing moving and nothing out of balance: the structure is at rest, and the step is not solved
         quiet = d.vel.is_empty() && f.iter().take(n).all(|r| r[0] * r[0] + r[1] * r[1] + r[2] * r[2] <= noise * noise);
-        if d.vel.is_empty() && noise > 0.0 { unquiet = f.iter().take(n).map(|r| sqrt64(r[0] * r[0] + r[1] * r[1] + r[2] * r[2])).fold(0.0, f64::max) / noise; }
-        if d.vel.is_empty() && noise > 0.0 && unquiet > 1.0 && DBG.load(core::sync::atomic::Ordering::Relaxed) & 2 != 0 {
-            let (mut wk, mut wv) = (0usize, 0.0f64); for k in 0..n { let r = &f[k]; let v = r[0] * r[0] + r[1] * r[1] + r[2] * r[2]; if v > wv { wv = v; wk = k; } }
-            let nrm = |v: &[f64; 6]| sqrt64(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            let kx = kx_of(&springs[..nl], &xn);
-            let mut ls = alloc::string::String::new();
-            for l in 0..nl { if links[l].a as usize == wk || links[l].b as usize == wk { ls.push_str(&alloc::format!(" [link {l} joint {} on {} entry {} bed {}{}]", links[l].joint != NONE, pl_on[l], dbg_pl.contains(&l), bed_state[l], if bed_of[l] { " isbed" } else { "" })); } }
-            dbg_s = alloc::format!("worst cell {wk} at {:?}: rhs {:.0} N (noise {:.0}), load {:.0}, raw {:.0}, K x {:.0}, settle {} links:{ls}", nodes[wk].c.map(|v| (v * 10.0).round() / 10.0), sqrt64(wv), noise, nrm(&loads[wk]), nrm(&raw[wk]), nrm(&kx[wk]), d.settle);
-        }
         fixed.push(true); pos.push([0.0, -100.0, 0.0]); xn.push([0.0; 6]); xp.push([0.0; 6]);
         x0 = None;
     }
@@ -988,6 +984,10 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
             if fixed[k] { continue; }
             let (mut v, mut a) = ([0.0; 6], [0.0; 6]);
             for i in 0..6 { a[i] = (x[k][i] - xp[k][i]) / (bet * h * h); v[i] = vp[k][i] + gam * h * a[i]; }
+            // (no cell of a structure that nothing has hit is faster than a fall through `DYN_FAR_MOVE` makes it,
+            // 4.4 m/s: by then it has left. A part that is a mechanism, solved to the cap, came out of one step at
+            // 28.6 m/s, and what leaves the structure starts as a body with the structure's velocity there.)
+            if !had_kicks { let lim2 = 2.0 * 9.81 * DYN_FAR_MOVE; let s2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]; if s2 > lim2 { let f = sqrt64(lim2 / s2); for i in 0..6 { v[i] *= f; a[i] *= f; } } }
             let s2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
             if s2 > d.speed * d.speed { d.speed = sqrt64(s2); }
             d.kinetic_lin += 0.5 * m6[k][0] * s2;
@@ -1020,6 +1020,9 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
         let mut beyond: crate::Map<(u32, i32, i32), (f64, f64)> = Default::default();
         for k in 0..n {
             if fixed[k] { continue; }
+            // (from where it was built, not from where it last rested: beyond `DYN_FAR_TURN` or `DYN_FAR_MOVE` it has
+            // left, however slowly it got there)
+            if x[k][3] * x[k][3] + x[k][4] * x[k][4] + x[k][5] * x[k][5] > DYN_FAR_TURN * DYN_FAR_TURN || x[k][0] * x[k][0] + x[k][1] * x[k][1] + x[k][2] * x[k][2] > DYN_FAR_MOVE * DYN_FAR_MOVE { state[k] = 2; left += 1; beyond.insert(key(k), (DYN_WATCH, 0.0)); continue; }
             let Some(r) = d.rest.get(&key(k)).copied() else { d.rest.insert(key(k), x[k]); continue };
             let (t, u) = ([x[k][3] - r[3], x[k][4] - r[4], x[k][5] - r[5]], [x[k][0] - r[0], x[k][1] - r[1], x[k][2] - r[2]]);
             let m = (sqrt64(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]) / DYN_TURN).max(sqrt64(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) / DYN_MOVE);
@@ -1043,10 +1046,8 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
         // Calm asks that the step converged: one that stopped at its cap has not found the slow motions, and a
         // structure moving slower than it should is not calm. (Not asked for, with a cap of 16: the complex building
         // shot through from the west had 401 of 412 moving steps at the cap and 8 rests forced on it.)
-        if unquiet >= 0.0 { d.diag[3] = unquiet; }
-        if !dbg_s.is_empty() && d.dbg.is_empty() { d.dbg = dbg_s.clone(); }
         d.boost = if capped { (d.boost + 1).min(DYN_BOOST) } else { d.boost.saturating_sub(1) };
-        pl_update = !quiet && !refused && !d.no_yield && !(settling && DBG.load(core::sync::atomic::Ordering::Relaxed) & 1 != 0);
+        pl_update = !quiet && !refused && !d.no_yield;
         let calm = !capped && d.rms <= DYN_REST && d.speed <= DYN_REST_CELL && d.beyond.is_empty() && d.kicks.is_empty();
         // What a rest writes off (`bias`) is what the solve's tolerance left, and never more than `DYN_BIAS` of the
         // cell's own load. It was all that the cell's loads and springs left out of balance, whatever its size: a
@@ -1057,11 +1058,10 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
             let kx = kx_of(&springs, x);
             d.settle = 0; d.no_settle = false; d.wait = 0.0;
             d.rest.clear(); d.bias.clear(); d.beyond.clear();
-            d.bias_share = 0.0; d.diag[0] = 0.0;
+            d.bias_share = 0.0;
             for k in 0..n { if !fixed[k] { d.rest.insert(key(k), x[k]); let mut b = raw[k]; for i in 0..6 { b[i] -= kx[k][i]; }
                 let (bn, rn) = (sqrt64(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]), sqrt64(raw[k][0] * raw[k][0] + raw[k][1] * raw[k][1] + raw[k][2] * raw[k][2]));
                 let lim = (DYN_BIAS * rn).max(DYN_BIAS_FLOOR * big_raw);
-                if lim > 0.0 && bn / lim > d.diag[0] { d.diag[0] = bn / lim; d.diag[1] = if big_raw > 0.0 { bn / big_raw } else { 0.0 }; d.diag[2] = if rn > 0.0 { bn / rn } else { 0.0 }; }
                 if bn > lim { let f = lim / bn; for i in 0..6 { b[i] *= f; } }
                 if rn > 0.0 && DYN_BIAS * rn >= DYN_BIAS_FLOOR * big_raw { d.bias_share = d.bias_share.max(bn.min(lim) / rn); }
                 d.bias.insert(key(k), b); } }
@@ -1076,8 +1076,7 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
             // (it rests after a settling step that converged in balance: that step set the beds as they are at
             // rest. One that stopped at its cap, or left too much out of balance, is followed by another; after
             // `DYN_SETTLE_MAX` of them it is not at rest, and goes on in steps of real time. No rest is forced.)
-            if !capped && d.imbalance <= DYN_SETTLED { settle_was = d.settle; rest_now(d, &x); rested = true;
-                if DBG.load(core::sync::atomic::Ordering::Relaxed) & 2 != 0 { let kl = kx_of(&springs[..nl], &x); let o2 = (0..n).filter(|&k| !fixed[k]).map(|k| { let r = [loads[k][0] - kl[k][0], loads[k][1] - kl[k][1], loads[k][2] - kl[k][2]]; sqrt64(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) }).fold(0.0, f64::max); d.dbg = alloc::format!("REST: imbalance by all springs {:.0} N, by the links alone {:.0} N, largest load {:.0} N, springs {} links {nl}", out, o2, big, springs.len()); } }
+            if !capped && d.imbalance <= DYN_SETTLED { rest_now(d, &x); }
             else if d.settle >= DYN_SETTLE_MAX { d.forced += 1; d.settle = 0; d.no_settle = true; d.wait = DYN_SETTLE_H; }
             else { d.settle += 1; }
         }
@@ -1101,8 +1100,14 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
             d.bias.insert(key(k), b); } }
         d.beds.clear(); for l in 0..links.len() { if bed_state[l] != 0 { d.beds.insert((links[l].joint, key(links[l].a as usize), key(links[l].b as usize)), bed_state[l]); } }
     }
-    if let Some(w) = warm { w.0.clear(); for k in 0..n { if !fixed[k] { w.0.insert(key(k), x[k]); } } }
-    let cells_out: Vec<([i32; 5], [f64; 3], [f64; 6])> = if want_cells { (0..n).filter(|&k| !fixed[k]).map(|k| ([nodes[k].brick as i32, nodes[k].lo[0], nodes[k].lo[2], nodes[k].hi[0], nodes[k].hi[2]], nodes[k].c, x[k])).collect() } else { Vec::new() };
+    // (a cell is reported, and kept, no further out than `DYN_FAR_MOVE` and `DYN_FAR_TURN`: the part it belongs to
+    // is a mechanism until its joints are cut and the game detaches it, 48 to 64 failures a step, and the solve of
+    // a mechanism at its cap of iterations is no place at all. 30 Nov: the villa's falling part 2.9 m, then 9.4 m
+    // from where it was built in the next step, drawn so for the three steps it took to cut it free.)
+    let far = |v: [f64; 6]| -> [f64; 6] { let (m, t) = (sqrt64(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), sqrt64(v[3] * v[3] + v[4] * v[4] + v[5] * v[5])); let (fm, ft) = (if m > DYN_FAR_MOVE { DYN_FAR_MOVE / m } else { 1.0 }, if t > DYN_FAR_TURN { DYN_FAR_TURN / t } else { 1.0 }); [v[0] * fm, v[1] * fm, v[2] * fm, v[3] * ft, v[4] * ft, v[5] * ft] };
+    let xout: Vec<[f64; 6]> = if dynamic { x.iter().map(|v| far(*v)).collect() } else { x.clone() };
+    if let Some(w) = warm { w.0.clear(); for k in 0..n { if !fixed[k] { w.0.insert(key(k), xout[k]); } } }
+    let cells_out: Vec<([i32; 5], [f64; 3], [f64; 6])> = if want_cells { (0..n).filter(|&k| !fixed[k]).map(|k| ([nodes[k].brick as i32, nodes[k].lo[0], nodes[k].lo[2], nodes[k].hi[0], nodes[k].hi[2]], nodes[k].c, xout[k])).collect() } else { Vec::new() };
     let mut out = Analysis { yielded: Vec::new(), failed: Vec::new(), cracks: Vec::new(), max_ratio: 0.0, iterations: it, nodes: n, worst_in: (0.0, 0, 0, 0.0, 0.0, 0.0), ratios: Vec::new(), forces: Vec::new(), inner: Vec::new(), beds: Vec::new(), cells: Vec::new(), inner_all: Vec::new(), left_cut: 0 };
     // forces on each face (on the max side's cell, from the min side's): force and moment about the face centre
     let face_load = |l: usize| -> ([f64; 3], [f64; 3]) {
@@ -1126,7 +1131,6 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
         parts[s].push(l);
     }
     let mut pl_now = dy.as_mut().map(|d| core::mem::take(&mut d.plastic)).unwrap_or_default();
-    let pl_was: Vec<((( u32, i32, i32), (u32, i32, i32)), bool)> = if rested { pl_now.iter().map(|(k, p)| (*k, p.on)).collect() } else { Vec::new() };
     let (mut pl_count, mut pl_turn) = (0usize, 0.0f64);
     for (s, ls) in parts.iter().enumerate() {
         let j = jsum[s].0; let ju = j as usize;
@@ -1229,15 +1233,6 @@ pub fn analyse_dyn(b: &Bricks, set: &[u32], load: &[f32], point: &[(u32, f32, f3
         if ratio > out.max_ratio && ratio < DYN_CUT { out.max_ratio = ratio; }
         if ratio > 1.0 { out.failed.push((j, ratio)); }
         if ratio >= DYN_CUT { out.left_cut += 1; }
-    }
-    // A rest stands only if the joints' plastic states came through this step unchanged. A joint's state changes
-    // after a step, not in it: one that yields, or stops yielding, in the step the structure rested on has other
-    // springs in the next step than the rest was in balance with, and that step wakes the structure again. (30 Nov:
-    // the Quarter's villa with one ground column shot out rested and woke every third step for as long as it was
-    // stepped, 68 times in 120 steps, each step writing its lot's view anew; quarter::tests::a_cut_building_rests.)
-    if rested && DBG.load(core::sync::atomic::Ordering::Relaxed) & 4 == 0 {
-        let same = pl_was.len() == pl_now.len() && pl_was.iter().all(|(k, on)| pl_now.get(k).map_or(false, |p| p.on == *on));
-        if !same { if let Some(d) = dy.as_mut() { if settle_was >= DYN_SETTLE_MAX { d.forced += 1; d.settle = 0; d.no_settle = true; d.wait = DYN_SETTLE_H; } else { d.settle = settle_was + 1; } } }
     }
     if let Some(d) = dy.as_mut() { d.plastic = pl_now; d.yielding = pl_count; d.plastic_turn = d.plastic_turn.max(pl_turn); }
     // faces inside bricks: the brick's own section; over strength it cracks there

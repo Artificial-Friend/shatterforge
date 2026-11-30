@@ -55,6 +55,8 @@ function frameBody(now, dt) {
       pullDebris();
       timed('impacts', impacts);
     }
+    // (the world asleep: nothing is stepped or read, so what waits for a read-back is drawn now. draw.js flushChunks)
+    else if (gpu && pendingChunks.length && !gpu.placing()) flushChunks();
   }
   benchTick(now, dt);
   if (diag.draw) timed('draw', () => drawDebris(now));

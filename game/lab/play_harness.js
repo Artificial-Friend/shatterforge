@@ -9,6 +9,7 @@
 (() => {
   const C = window.__HCFG || {};
   const H = window.__H = { f: 0, raf: [], sent: [], held: [], reads: [], maps: 0, script: C.script || [], samples: [], done: false, stopAt: C.stopAt || 600, every: C.every || 10, log: [], gate: false };
+  const realNow = performance.now.bind(performance); H.cbMs = 0;   // (wall time of the page's own frame callbacks: its JS on the main thread)
   const FR = 1000 / (C.hz || 60); let vt = 5000;
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   performance.now = () => vt;
@@ -34,9 +35,13 @@
   H.install = () => {   // once the page has its GPU world
     if (gpu) for (const k of ['readPose', 'readParticles']) { if (!gpu[k]) continue; const f0 = gpu[k].bind(gpu);
       gpu[k] = (...a) => { const rec = { due: H.f + readLag(), done: false, v: null, res: null }; f0(...a).then(v => { rec.v = v; rec.done = true; }); H.reads.push(rec); return new Promise(r => { rec.res = r; }); }; }
-    if (gpu && C.fast) Object.defineProperty(gpu, 'gpuMs', { get: () => ({ all: 3 }), set: () => {} });
+    if (gpu && C.fast) Object.defineProperty(gpu, 'gpuMs', { get: () => ({ all: C.gpuMs || 3 }), set: () => {} });   // (C.gpuMs: what a step costs the GPU, as the page's pacing sees it)
     H.render0 = renderer.render.bind(renderer); if (C.noRender) renderer.render = () => {};
-    H.shots = {}; H.shot = () => { drawDebris(performance.now() + 1000); H.render0(scene, cam); H.shots[H.f - H.f0] = cv.toDataURL('image/jpeg', 0.85); };
+    // (C.shotCam [x, y, z, look x, y, z]: the pictures are taken from there, the player's camera put back after)
+    H.shots = {}; H.shot = () => { drawDebris(performance.now() + 1000); const sc = C.shotCam, p0 = cam.position.clone(), q0 = cam.quaternion.clone();
+      if (sc) { cam.position.set(sc[0], sc[1], sc[2]); cam.lookAt(sc[3], sc[4], sc[5]); cam.updateMatrixWorld(true); }
+      H.render0(scene, cam); H.shots[H.f - H.f0] = cv.toDataURL('image/jpeg', 0.85);
+      if (sc) { cam.position.copy(p0); cam.quaternion.copy(q0); cam.updateMatrixWorld(true); } };
     if (C.track) H.trackInstall();
     H.f0 = H.f; H.gate = true;
   };
@@ -50,6 +55,7 @@
     wrap('applyStatic', a => { c.statics++; c.staticShapes += (a[0] && a[0].length) || 0; });
     wrap('addPieces', a => { c.added += (a[0] && a[0].length) || 0; });
     wrap('finishInner', a => { const r = a[0]; c.jobs[r.op] = (c.jobs[r.op] || 0) + 1; c.engineMs += r.ms || 0; });
+    c.events = 0; c.crushed = 0; if (gpu) { const t0 = gpu.takeEvents.bind(gpu); gpu.takeEvents = () => { const e = t0(); c.events += e.length; return e; }; if (gpu.takeCrushed) { const k0 = gpu.takeCrushed.bind(gpu); gpu.takeCrushed = () => { const e = k0(); c.crushed += e.length; return e; }; } }
     H.trk = []; H.bod = new Map(); H.par = new Map(); H.dance = { shapes: 0, drawn: 0, moved: 0, pMoved: 0, pTurned: 0, ex: [] };
   };
   H.track = () => {
@@ -86,7 +92,7 @@
       if (e && e[8] === cur[8] && e[7] === 2 && cur[7] === 2) { pStill++; if (Math.hypot(cur[0] - e[0], cur[1] - e[1], cur[2] - e[2]) > 0.002) H.dance.pMoved++; if (1 - Math.abs(cur[3] * e[3] + cur[4] * e[4] + cur[5] * e[5] + cur[6] * e[6]) > 1e-6) H.dance.pTurned++; }
       H.par.set(i, cur);
     }
-    H.trk.push([f, structMoving ? 1 : 0, +(structSag * 1000).toFixed(2), gpu ? gpu.stats.awake : 0, gpu ? gpu.stats.pActive : 0, stepsDone, c.view, c.viewFloats, c.remesh, c.statics, c.staticShapes, c.added, (c.jobs.structure || 0), (c.jobs.impacts || 0), Math.round(c.engineMs), still, pStill, H.dance.shapes, H.dance.drawn, H.dance.moved, H.dance.pMoved, H.dance.pTurned, structWearing || 0, +(structRatio || 0).toFixed(3), debrisCapped || 0]);
+    H.trk.push([f, structMoving ? 1 : 0, +(structSag * 1000).toFixed(2), gpu ? gpu.stats.awake : 0, gpu ? gpu.stats.pActive : 0, stepsDone, c.view, c.viewFloats, c.remesh, c.statics, c.staticShapes, c.added, (c.jobs.structure || 0), (c.jobs.impacts || 0), Math.round(c.engineMs), still, pStill, H.dance.shapes, H.dance.drawn, H.dance.moved, H.dance.pMoved, H.dance.pTurned, structWearing || 0, +(structRatio || 0).toFixed(3), typeof debrisCapped !== 'undefined' ? debrisCapped : 0, Math.round(H.cbMs), typeof pendingChunks !== 'undefined' ? pendingChunks.length : 0]);
   };
   async function tick() {
     if (H.gate) {
@@ -108,7 +114,9 @@
       for (const s of H.script) if (s.f === H.f - H.f0) { try { (0, eval)(s.code); } catch (e) { H.log.push('script ' + s.f + ': ' + e.message); } }
     }
     const cbs = H.raf; H.raf = [];
+    const tcb = realNow();
     for (const cb of cbs) { try { cb(vt); } catch (e) { H.log.push('frame ' + H.f + ': ' + e.message + ' ' + String(e.stack).split('\n')[1]); } }
+    H.cbMs += realNow() - tcb;
     if (H.gate && (C.shots || []).includes(H.f - H.f0)) { try { H.shot(); } catch (e) { H.log.push('shot: ' + e.message); } }
     // (every frame: is less drawn than exists, and for how many frames running)
     if (H.gate && H.sample && !C.noGpu) { try { const x = H.sample(), d = (x.statDrawn + x.drawnB + x.drawnP) - (x.stat + x.bod + x.par); H.def = H.def || { run: 0, longest: 0, worst: 0, frames: 0, at: 0 }; if (d < -0.05) { H.def.run++; H.def.frames++; H.def.worst = Math.min(H.def.worst, d); if (H.def.run > H.def.longest) { H.def.longest = H.def.run; H.def.at = x.f; } } else H.def.run = 0; } catch (e) {} }

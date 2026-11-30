@@ -215,6 +215,17 @@ fn sustained(m: u8) -> f32 {
     match m { crate::brick::mat::CONCRETE | crate::brick::mat::MASONRY => 0.75, crate::brick::mat::TIMBER => 0.7, _ => 2.0 }
 }
 const WEAR_RATE: f32 = 1.5;
+/// The longest a joint wears before it fails: 20 s (`WEAR_MAX_S`), as the least of (x^2) in the rate. With the
+/// square alone a joint just over its share wore for minutes (concrete at 76%: 7 min; at 80%: 17 s, unchanged by
+/// this), and a building hit once went on cracking, bit by bit, for as long as it was watched: 85 s and still going
+/// for the Quarter's mill with three ground piers out (30 Nov, quarter::tests::explore_bend). Real creep rupture
+/// takes hours at any of these loads; the compression is the game's, and a failure with no cause in sight minutes
+/// after the last hit reads as a fault. Now what will fail has failed 20 s after it came under its load, and what
+/// stands after that stands.
+const WEAR_MAX_S: f32 = 8.0;
+const WEAR_FLOOR: f32 = 1.0 / (WEAR_RATE * WEAR_MAX_S);
+/// The steps in which a wearing joint softens on its way to failing (structure.rs, the link's stiffness: 1 - 0.6 x wear).
+const WEAR_STEPS: u32 = 4;
 /// crumbs kept as bodies per impacts call (the rest of the crushed material goes as dust)
 const CRUMB_KEEP: usize = 256;
 /// how deep a section that gives way is crushed before what is beyond it moves freely (m)
@@ -999,9 +1010,18 @@ impl Sim {
             self.wearing += 1; self.wearing_at.push(self.b.ja[ju]);
             let x = (r - s0) / (1.0 - s0);
             let d = self.b.jdmg[ju];
-            let wear = self.joint_wear.get(&j).copied().unwrap_or(0.0) + dt * WEAR_RATE * x * x;
+            let wear = self.joint_wear.get(&j).copied().unwrap_or(0.0) + dt * WEAR_RATE * (x * x).max(WEAR_FLOOR);
             if wear >= 1.0 { self.b.jdmg[ju] = d & 1; self.joint_wear.remove(&j); a.failed.push((j, 1.0)); self.worn_total += 1; }
-            else { self.joint_wear.insert(j, wear); self.b.jdmg[ju] = (d & 1) | (((wear * 127.0) as u8).min(127) << 1); }
+            else {
+                self.joint_wear.insert(j, wear);
+                // (the joint softens with its wear in `WEAR_STEPS` steps, not continuously. Written in 127ths, every
+                // structure step changed the network a little, and a building with one wearing joint never came to
+                // rest: each change woke its lot, which stepped, settled and rested again, 3 solves and its whole
+                // view written, for as long as the joint wore, minutes at 0.71 of its strength.
+                // quarter::tests::a_cut_building_rests.)
+                let q = (wear * WEAR_STEPS as f32).floor() / WEAR_STEPS as f32;
+                self.b.jdmg[ju] = (d & 1) | (((q * 127.0) as u8).min(127) << 1);
+            }
         }
         // (wear stays with a joint while it lasts: damage does not heal when the load moves away)
         let b = &self.b; self.joint_wear.retain(|&j, _| (j as usize) < b.ja.len() && b.ja[j as usize] != NONE);
@@ -1013,7 +1033,7 @@ impl Sim {
             self.wearing += 1; self.wearing_at.push(i);
             let x = (r - s0) / (1.0 - s0);
             let key = (i, ax as u8, at);
-            let w = self.inner_wear.get(&key).copied().unwrap_or(0.0) + dt * WEAR_RATE * x * x;
+            let w = self.inner_wear.get(&key).copied().unwrap_or(0.0) + dt * WEAR_RATE * (x * x).max(WEAR_FLOOR);
             if w >= 1.0 { a.cracks.push(structure::Crack { brick: i, axis: ax, at, ratio: 1.0 }); self.worn_total += 1; } else { keep.insert(key, w); }
         }
         // (a face no longer loaded so far forgets its wear: the check sees the load as it is now)

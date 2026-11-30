@@ -131,65 +131,76 @@ mod tests {
             assert_eq!(f + more, 0, "nothing fails under its own weight");
         }
     }
-    // Exploration (30 Nov; the report: "in engineering view building is bending but then engineering view for this
-    // building going off and it stays back to static"). A cut that leaves a building bent, stepped as the page steps
-    // it with the view asked for; each step's state of the lot, and what the page's copy of the view then holds.
-    //   SF_WHAT=office|hall|mill|tenement|barn|glass|villa SF_CUT=n cargo test --release -p sf-demo explore_bend -- --ignored --nocapture
-    #[test] #[ignore] fn explore_bend() {
+    // A building that has been cut comes to rest, and then costs nothing (30 Nov; docs/KNOWN_ISSUES.md, KI-1).
+    // The report: "in engineering view building is bending but then engineering view for this building going off and
+    // it stays back to static". Each case: ground columns of one of the Quarter's buildings shot out with 0.9 m blasts,
+    // then 100 s of structure steps at 1/30 s, the view asked for, as the page steps it.
+    //
+    // Limits, written with the test:
+    //   - no cell is ever reported further than 1 m or 0.15 rad from where it was built (structure::DYN_FAR_MOVE,
+    //     DYN_FAR_TURN: beyond that it has left), nor faster than 4.43 m/s (a fall through 1 m; nothing hits it here);
+    //   - by 90 s nothing is moving and nothing is wearing, and in the last 10 s no step iterates and none writes
+    //     the view: at rest it costs nothing. (90 s: a joint wears through in at most 8 s, sim.rs WEAR_MAX_S, and
+    //     the longest chain seen is 46 joints one after another in parts, 58 s.)
+    //   - after its first rest a lot is solved in at most half of its steps: between two events it is at rest.
+    //
+    // Before (the build of 25 Nov, same cuts, quarter::tests::explore_bend then): the villa with three columns out
+    // had cells 9.4 m from where they were built and a plastic turn of 0.5 rad; no case but the barn and the
+    // tenement was at rest after 100 s (wearing 1 to 9 joints at 0.75 to 0.97 of strength, the lot solved and its
+    // view written again and again: 68 times in the 4 s after the villa first rested with one column out).
+    //   cargo test --release -p sf-demo a_cut_building_rests -- --nocapture     (SF_WHAT=office SF_CUT=6 for one)
+    fn cut_and_watch(what: What, ncut: usize, verbose: bool) -> (f64, f64, usize, usize, usize, f64, std::string::String) {
         use crate::math::v3;
-        let what = match std::env::var("SF_WHAT").unwrap_or_default().as_str() { "hall" => What::MarketHall, "mill" => What::Mill, "tenement" => What::Tenement, "barn" => What::Barn, "glass" => What::GlassHouse, "villa" => What::Villa, _ => What::Office };
-        let ncut: usize = std::env::var("SF_CUT").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
-        let rad: f32 = std::env::var("SF_R").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9);
-        let dt: f32 = std::env::var("SF_DT").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0 / 30.0);
+        let (rad, dt) = (0.9f32, 1.0f32 / 30.0);
         let pl = layout().into_iter().find(|p| p.what == what).unwrap();
         let lot = lot_index(pl.lot) as usize;
         let mut g = new(); g.dynamic = true; g.view_want = true;
         g.structure_step(64);
         g.view_in = g.view_out.clone(); g.view_apply(1.0, true);
-        // the ground storey's columns of this lot: slender bricks standing from the ground slab up
+        // the ground storey's columns and piers of this lot: slender bricks standing through 1.2 to 1.4 m
         let tl = g.tiles;
         let mut cols: Vec<[f64; 3]> = Vec::new();
-        for i in 0..g.b.len() as u32 { if !g.b.alive(i) { continue; } let t = g.b.tbox(i); if tl.tile_of(g.b.x[i as usize] as i32, g.b.z[i as usize] as i32) as usize != lot { continue; }
-            let (c, h) = g.b.box_m(i); if c[1] - h[1] < 1.2 && c[1] + h[1] > 1.4 && h[0] < 0.65 && h[2] < 0.65 && h[1] > 0.3 && g.b.flags[i as usize] & crate::brick::F_LOOSE == 0 { let _ = t; cols.push([c[0], 1.5, c[2]]); } }
+        for i in 0..g.b.len() as u32 { if !g.b.alive(i) || g.b.flags[i as usize] & crate::brick::F_LOOSE != 0 { continue; } if tl.tile_of(g.b.x[i as usize] as i32, g.b.z[i as usize] as i32) as usize != lot { continue; }
+            let (c, h) = g.b.box_m(i); if c[1] - h[1] < 1.2 && c[1] + h[1] > 1.4 && h[0] < 0.65 && h[2] < 0.65 && h[1] > 0.3 { cols.push([c[0], 1.5, c[2]]); } }
         cols.sort_by(|a, b| (a[0], a[2]).partial_cmp(&(b[0], b[2])).unwrap()); cols.dedup_by(|a, b| (a[0] - b[0]).abs() < 0.3 && (a[2] - b[2]).abs() < 0.3);
-        std::println!("{what:?} (lot {lot}): {} ground columns; cutting the first {ncut} with r {rad}: {:?}", cols.len(), &cols[..ncut.min(cols.len())]);
         for c in cols.iter().take(ncut) { for y in [0.9f32, 2.2] { g.blast(v3(c[0] as f32, y, c[2] as f32), rad); } }
-        let lot_bricks = |g: &crate::sim::Sim| -> Vec<u32> { let inp: std::collections::HashSet<u32> = g.pieces.iter().flat_map(|p| p.iter().copied()).collect(); (0..g.b.len() as u32).filter(|&i| g.b.alive(i) && !inp.contains(&i) && g.b.flags[i as usize] & crate::brick::F_LOOSE == 0 && tl.tile_of(g.b.x[i as usize] as i32, g.b.z[i as usize] as i32) as usize == lot).collect() };
-        let noyield = std::env::var("SF_NOYIELD").is_ok();
-        if let Ok(v) = std::env::var("SF_DBG") { crate::structure::DBG.store(v.parse().unwrap_or(0), core::sync::atomic::Ordering::Relaxed); }
-        let mut last = std::string::String::new();
-        let mut rested_at = None;
-        let horizon: usize = std::env::var("SF_LONG").ok().and_then(|v| v.parse().ok()).unwrap_or(120); let (mut last_write, mut last_moving) = (0usize, 0usize);
-        let verbose = std::env::var("SF_V").is_ok(); let (mut peak, mut writes, mut writes_after, mut fin) = ((0.0f64, 0usize, 0usize), 0, 0, (0.0f64, 0.0f64, 0usize, 0usize, 0.0f64));
-        for step in 0..4000 {
-            if noyield { for s in g.dynst.values_mut() { s.1.no_yield = true; } }
+        let (mut far, mut fast, mut first_rest, mut last_busy, mut solved_after, mut steps_after) = (0.0f64, 0.0f64, None, 0usize, 0usize, 0usize);
+        let total = 3000usize;
+        for step in 0..total {
             g.struct_dt = dt; let n = g.structure_step(64);
-            let wrote = g.view_out.len();
-            if wrote > 2 || g.view_out.first().copied().unwrap_or(0.0) > 0.0 { g.view_in = g.view_out.clone(); g.view_apply(1.0, true); }
+            let wrote = g.view_out.len() > 2;
+            if wrote { g.view_in = g.view_out.clone(); g.view_apply(1.0, true); }
             let st = g.dynst.get(&lot);
-            let (disp, mv, its, settle, yl, pt, speed, forced) = st.map(|s| (s.0.max_disp(), s.1.moving(), s.1.its, s.1.settle, s.1.yielding, s.1.plastic_turn, s.1.speed, s.1.forced)).unwrap_or((0.0, false, 0, 0, 0, 0.0, 0.0, 0));
-            let lb = lot_bricks(&g);
-            let noratio = lb.iter().filter(|&&i| !g.view.ratio.contains_key(&i)).count();
-            let vu = lb.iter().filter_map(|i| g.view.cells.get(i)).flat_map(|c| c.iter()).map(|c| (c.u[0] * c.u[0] + c.u[1] * c.u[1] + c.u[2] * c.u[2]).sqrt()).fold(0.0f32, f32::max);
-            let vc = lb.iter().filter(|&&i| g.view.cells.contains_key(&i)).count();
-            let dg = st.map(|s| s.1.diag).unwrap_or([0.0; 4]);
-            if let Some(s) = g.dynst.get_mut(&lot) { if !s.1.dbg.is_empty() && step < 60 { std::println!("{step:4} DBG {}", s.1.dbg); s.1.dbg.clear(); } }
-            let line = std::format!("diag [{:.2} x limit, {:.4} of largest, {:.2} of own; unquiet {:.1} x noise] moving {mv} settle {settle} forced {forced} its {its:3} failed {n:2} speed {:7.1} mm/s sag {:7.2} mm yielding {yl:3} turn {:.4} | active {} | bricks {} view: wrote {wrote:6}, no colour {noratio}, with cells {vc}, drawn sag {:7.2} mm | pieces {} | lot ratio {:.3} wearing {} worn {} cracked {}",
-                dg[0], dg[1], dg[2], dg[3], speed * 1e3, disp * 1e3, pt, g.active.get(lot).copied().unwrap_or(false), lb.len(), vu * 1e3, g.pieces.len(), g.tile_ratio.get(lot).copied().unwrap_or(0.0), g.wearing, g.worn_total, g.cracked_total);
-            let key = std::format!("{mv}{settle}{forced}{}{noratio}{vc}{}", g.active.get(lot).copied().unwrap_or(false), wrote > 2);
-            if verbose && (key != last || step % 60 == 0 || n > 0) { std::println!("{step:4} {line}"); } last = key;
-            if disp > peak.0 { peak = (disp, step, g.pieces.len()); }
-            if wrote > 2 { writes += 1; if rested_at.is_some() { writes_after += 1; } }
-            fin = (disp, vu as f64, noratio, g.pieces.len(), pt);
-            if !g.moving && n == 0 && rested_at.is_none() && step > 4 { rested_at = Some(step); }
-            if wrote > 2 { last_write = step; } if mv { last_moving = step; }
-            if let Some(r) = rested_at { if step > r + horizon { break; } }
+            // (the iterations of this step, over the lots it analysed: a lot at rest and left alone is not analysed,
+            // and its own count is then its last step's)
+            let (disp, turn, mv, speed) = st.map(|s| (s.0.max_disp(), s.0.max_turn(), s.1.moving(), s.1.speed)).unwrap_or((0.0, 0.0, false, 0.0));
+            let (its, mv, speed) = (g.dyn_its, mv && g.moving, if g.moving { speed } else { 0.0 });
+            far = far.max(disp).max(turn / crate::structure::DYN_FAR_TURN * crate::structure::DYN_FAR_MOVE); fast = fast.max(speed);
+            if first_rest.is_none() && !mv && n == 0 && step > 4 { first_rest = Some(step); }
+            if first_rest.is_some() { steps_after += 1; if its > 0 { solved_after += 1; } }
+            if mv || n > 0 || its > 0 || wrote || g.wearing > 0 { last_busy = step; }
+            if verbose && (step % 150 == 0 || n > 0) { std::println!("{step:4} moving {mv} its {its:3} failed {n:2} sag {:7.1} mm wearing {} worn {} pieces {} lot ratio {:.3}", disp * 1e3, g.wearing, g.worn_total, g.pieces.len(), g.tile_ratio.get(lot).copied().unwrap_or(0.0)); }
         }
-        // against a solve at rest of what is left
-        let mut c = new(); c.b = g.b.clone(); c.dynamic = false; c.structure_step(0);
-        std::println!("  peak sag {:.1} mm at step {} ({} pieces then); at the end: sag {:.1} mm, the view's copy draws {:.1} mm, {} bricks without colour, {} pieces, plastic turn {:.4}; view written {} times, {} of them after the rest", peak.0 * 1e3, peak.1, peak.2, fin.0 * 1e3, fin.1 * 1e3, fin.2, fin.3, fin.4, writes, writes_after);
-        std::println!("  last step moving {last_moving}, last view write {last_write}, wearing {} worn {} cracked {} failed {} lot ratio {:.3}", g.wearing, g.worn_total, g.cracked_total, g.failed_total, g.tile_ratio.get(lot).copied().unwrap_or(0.0));
-        std::println!("rested at step {rested_at:?}; worst joint as stepped {:.3}; the same building solved at rest: {:.3}", g.max_ratio, c.max_ratio);
+        let line = std::format!("{what:?}, {ncut} of {} columns out: furthest cell {:.0} mm, fastest {:.2} m/s; first at rest after {:.1} s; busy until {:.1} s; solved in {} of {} steps after its first rest; at the end {} joints failed, {} worn, {} pieces, lot at {:.3}",
+            cols.len(), far * 1e3, fast, first_rest.unwrap_or(total) as f32 * dt, last_busy as f32 * dt, solved_after, steps_after, g.failed_total, g.worn_total, g.pieces.len(), g.tile_ratio.get(lot).copied().unwrap_or(0.0));
+        (far, fast, last_busy, solved_after, steps_after, dt as f64, line)
+    }
+    #[test] fn a_cut_building_rests() {
+        let one = std::env::var("SF_WHAT").ok();
+        let cases: Vec<(What, usize)> = match one.as_deref() {
+            Some(w) => { let what = match w { "hall" => What::MarketHall, "mill" => What::Mill, "tenement" => What::Tenement, "barn" => What::Barn, "glass" => What::GlassHouse, "villa" => What::Villa, _ => What::Office }; std::vec![(what, std::env::var("SF_CUT").ok().and_then(|v| v.parse().ok()).unwrap_or(3))] }
+            None => std::vec![(What::Office, 1), (What::Office, 6), (What::Villa, 1), (What::Villa, 3), (What::MarketHall, 3), (What::MarketHall, 6), (What::Mill, 3), (What::GlassHouse, 3), (What::GlassHouse, 6), (What::Tenement, 6), (What::Barn, 6)],
+        };
+        let mut bad = Vec::new();
+        for (what, ncut) in cases {
+            let (far, fast, last_busy, solved, after, dt, line) = cut_and_watch(what, ncut, one.is_some());
+            std::println!("{line}");
+            if far > crate::structure::DYN_FAR_MOVE + 1e-6 { bad.push(std::format!("{what:?} {ncut}: a cell {:.2} m from where it was built", far)); }
+            if fast > 4.43 + 1e-3 { bad.push(std::format!("{what:?} {ncut}: a cell at {fast:.2} m/s")); }
+            if last_busy as f64 * dt > 90.0 { bad.push(std::format!("{what:?} {ncut}: still busy at {:.0} s", last_busy as f64 * dt)); }
+            if after > 0 && 2 * solved > after { bad.push(std::format!("{what:?} {ncut}: solved in {solved} of {after} steps after its first rest")); }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("; "));
     }
     #[test] fn nothing_in_the_quarter_wears_left_alone() {
         // A joint loaded past 0.7 of its strength wears (engine: wear_joints) and gives way in time: a building that

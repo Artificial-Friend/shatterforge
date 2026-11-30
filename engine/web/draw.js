@@ -91,6 +91,11 @@ function timed(name, fn) { const t = performance.now(); const r = fn(); const d 
 function perfAdd(name, d) { perf[name] = perf[name] == null ? d : perf[name] * 0.9 + d * 0.1; }
 // Several read-backs are kept in flight (each resolves a frame or more after it was issued), so a fresh one
 // arrives every frame; an older one arriving after a newer is dropped.
+// The chunks whose mesh waits for a read-back, drawn now: for when none is coming. (30 Nov: with the GPU world
+// asleep the page does not step or read, pullDebris is not called, and what the structure's steps wrote for the
+// building's shape and the engineer's view waited for ever: the view of a building still working stood still,
+// 24 chunks waiting after 100 frames in play_check bend.)
+function flushChunks() { if (!pendingChunks.length) return; const due = new Set(pendingChunks.map(e => e.k)); pendingChunks = []; for (const k of due) chunkMesh(k); }
 const MAX_READS = 3;
 let lastReadReal = -1, drawnFinal = null;
 function pullDebris() {
