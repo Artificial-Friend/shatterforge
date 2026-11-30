@@ -120,8 +120,10 @@ function bornDebris(idxs, parts, pent) {
   parts.forEach((i, k) => { if (i < 0 || !pInfo[i] || pent[k].e.wait) return; const e = pent[k].e, q = e.q || [0, 0, 0, 1]; nb.parts.push({ i, gen: pInfo[i].gen, rec: [...e.p, ...e.v, ...q, 1, e.r] }); });
   if (!nb.shapes.length && !nb.parts.length) return;
   newborn.push(nb);
-  // (and into the read-back being drawn now)
-  if (snapCur) { augmentRead(snapCur, snapCur.parts, readLatest); adoptRead(snapCur); drawnFinal = null; }
+  // (and into the read-back being drawn now; before the first one has come, an empty one: the rooms' contents, made
+  // by the first structure step, were not drawn for the 2 frames until it came. play_check noworker)
+  if (!snapCur) snapCur = { pose: new Float32Array(0), mats: new Uint8Array(0), cols: new Uint16Array(0), hulls: new Uint16Array(0), balls: new Uint8Array(0), slots: new Uint32Array(0), gens: new Uint32Array(0), body: new Float32Array(0), vel: new Float32Array(0), ang: new Float32Array(0), frame: gpu.frame, t: clock(), parts: { data: new Float32Array(0), n: 0, frame: gpu.frame, gensAt: [] } };
+  augmentRead(snapCur, snapCur.parts, readLatest); adoptRead(snapCur); drawnFinal = null;
 }
 // a read-back issued as number `seq`, given what was made after it
 function augmentRead(r, pr, seq) {

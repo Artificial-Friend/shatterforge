@@ -48,9 +48,10 @@ const CASES = {
   //   - nothing lying still changes: no shape, no drawn size, no move over 2 mm in a frame, in those 10 s.
   bend: { cfg: { script: [{ f: 30, code: "{ const el = $('s-view'); el.value = 1; el.dispatchEvent(new Event('input')); }" }, { f: 120, code: "for (const c of [[-9, -8.5], [-9, -2.5], [-9, 3.5], [-6, -11.625], [-3, -11.625], [-3, -8.5]]) for (const y of [0.9, 2.2]) jobs.blast.push({ op: 'blast', x: c[0], y, z: c[1], r: 0.9, ctx: { d: [0, 0, 1], t0: performance.now() } }); pump();" }], stopAt: 4200, every: 60, track: 1 }, expect: 'track', quiet: 600, shots: { frames: [110, 135, 160, 220, 400, 900, 1500, 4190], cam: [-32, 14, -30, -2, 6, -2] } },
   // what the player does, then watching (KI-3, "debris dancing, constantly changing its form"): two blasts at what
-  // he looks at, the ball three times, 25 s in all. In the last 10 s everything is asleep and nothing lying still
-  // changes (as above).
-  still: { cfg: { script: [{ f: 120, code: 'setRadius(1.2); doBlast();' }, { f: 200, code: 'setRadius(1.2); doBlast();' }, { f: 300, code: "setRadius('ball'); fireBall();" }, { f: 420, code: 'fireBall();' }, { f: 540, code: 'fireBall();' }], stopAt: 1500, every: 60, track: 1 }, expect: 'track', quiet: 600, asleep: true, shots: { frames: [110, 130, 210, 320, 440, 560, 700, 1490], cam: [34, 9, -34, 4, 5, -6] } },
+  // he looks at, the ball three times by 9 s, 60 s in all. In the last 10 s everything is asleep and nothing lying
+  // still changes (as above). (60 s, not 25: a joint the last ball left wearing fails up to 8 s later, sim.rs
+  // WEAR_MAX_S, and what it drops takes 3 s to settle: one run of 25 s had 35 pieces and 729 crumbs awake at 16 s.)
+  still: { cfg: { script: [{ f: 120, code: 'setRadius(1.2); doBlast();' }, { f: 200, code: 'setRadius(1.2); doBlast();' }, { f: 300, code: "setRadius('ball'); fireBall();" }, { f: 420, code: 'fireBall();' }, { f: 540, code: 'fireBall();' }], stopAt: 3600, every: 60, track: 1 }, expect: 'track', quiet: 600, asleep: true, shots: { frames: [110, 130, 210, 320, 440, 560, 700, 3590], cam: [34, 9, -34, 4, 5, -6] } },
   lost: { cfg: { script: [{ f: 200, code: 'dev.destroy();' }, { f: 230, code: 'setRadius(1.2); doBlast();' }], stopAt: 300 }, expect: 'said', key: 'lost' },
 };
 const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', 'nogpu'];
@@ -117,6 +118,8 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
         const busyUntil = (() => { for (let k = N - 1; k >= 0; k--) if (T[k][1] || T[k][22] > 0) return T[k][0]; return 0; })();
         Object.assign(res, { gpu: start.gpu, worker: start.worker, frames: N, quiet_frames: cs.quiet, chunk_waited_frames: wait, structure_busy_until_s: +(busyUntil / 60).toFixed(1),
           in_quiet: { moving_frames: Q.filter(x => x[1]).length, wearing: qe[22], view_writes: d(6), chunks_meshed: d(8), structure_jobs: d(12), engine_ms: d(14), page_js_ms: d(25), awake: Math.max(...Q.map(x => x[3])), crumbs_awake: Math.max(...Q.map(x => x[4])), shapes_changed: d(17), drawn_changed: d(18), moved: d(19), crumbs_moved: d(20), crumbs_turned: d(21) },
+          // (each second: bodies awake, crumbs awake, the structure moving, joints wearing)
+          by_second: T.filter((x, i) => i % 60 === 59).map(x => [Math.round(x[0] / 60), x[3], x[4], x[1], x[22]]),
           whole_run: { view_writes: qe[6], view_floats: qe[7], chunks_meshed: qe[8], structure_jobs: qe[12], engine_ms: qe[14], page_js_ms: qe[25], shapes_changed: qe[17], drawn_changed: qe[18], resting_bodies: qe[15], resting_crumbs: qe[16] }, examples: tk.dance.ex.slice(0, 4), issues: last.issues || '' });
         const iq = res.in_quiet;
         need(start.gpu, 'no GPU world: ' + start.warn);
