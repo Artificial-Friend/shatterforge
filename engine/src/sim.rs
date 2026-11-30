@@ -988,7 +988,8 @@ impl Sim {
     /// over strength (cracks first where it would), its wear starts again from zero, and a worn joint is softer
     /// (see `structure::spring`), so its load moves to its neighbours. Each material has its own share (`sustained`:
     /// steel does not wear). Sim time is compressed (real creep rupture takes hours): concrete at 90% wears through
-    /// in about 2 s, at 80% in about 17 s (WEAR_RATE). At 0.5 /s, the lab's nibble scenario, its ground storey eaten
+    /// in about 2 s, and nothing wears for longer than 8 s (`WEAR_MAX_S`, since 30 Nov; at 80% it was 17 s, just over
+    /// the threshold minutes). A wearing joint softens in `WEAR_STEPS` steps. At 0.5 /s, the lab's nibble scenario, its ground storey eaten
     /// to the core, wore through 2 joints. A building left near its limit then cracks and comes down progressively instead
     /// of standing unchanged until one more cut fails it all at once.
     fn wear_joints(&mut self, a: &mut structure::Analysis) {

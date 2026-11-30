@@ -1398,3 +1398,124 @@ suite (54 of 54 scenes pass); the hull library; page checks `rest`, `debris`, `v
 Not run again: the other scenarios, among them those left failing on 19 November (`complex`, `qchimney`,
 `qglass`, `rubble`, `masonry`, `mixed`, `timber`, `city`, `debriscap`). Their rows in docs/STATUS.md are of
 19 November, nine hours of software GPU; nothing in this round was aimed at them.
+
+## 30 November: a building that would not rest, a view that stood still, and debris drawn late
+
+Reported from play: "instability: in engineering view building is bending but then engineering view for this
+building going off and it stays back to static"; "performance feels worse"; "when I break something debris start
+dancing, constantly changing its form". The list of what is wrong is now docs/KNOWN_ISSUES.md (KI-1, KI-2, KI-3);
+this is the working of it. Order of work, as asked: numbers natively, numbers on the player's page, pictures,
+and only then the published page.
+
+### What a cut building did (native: `quarter::tests::explore_bend` then, `a_cut_building_rests` now)
+
+Ground columns of the Quarter's buildings shot out with 0.9 m blasts, then structure steps of 1/30 s for 100 s
+with the view asked for, as the page steps it. On the build of 25 November:
+
+- **No building but the barn and the tenement was at rest after 100 s.** The others had 1 to 9 joints wearing at
+  0.75 to 0.97 of their strength, and their lots were solved, settled, rested and woken again for as long as they
+  were stepped: the villa with one column out, 68 times in the 4 s after it first rested, each time writing its
+  whole view (22,212 numbers).
+- **Why they woke.** A wearing joint softened continuously (its damage written in 127ths, the link's stiffness
+  1 - 0.6 x wear), so every structure step changed the network: its stiffness summed over the links fell from
+  4.111584e13 to 4.111428e13 to 4.111294e13 N/m in three steps. The rest before it was in balance to 18 N; the
+  step after it found a cell 8.8 kN out of balance, 300 times the noise that counts as quiet.
+- **And wear had no end.** Its rate goes with the square of how far the load is past the threshold: concrete at
+  76% of its strength wore for 7 minutes. Failures with no cause in sight went on, one by one: the mill with
+  three piers out was still cracking after 85 s.
+- **A part could go any distance and stay structure.** The range of the linear model (`DYN_MOVE`, `DYN_TURN`) is
+  measured from where a cell last rested, and a cell that creeps rests anew where it is. The villa with three
+  columns out had cells **9.4 m** from where they were built and a plastic turn of **0.5 rad** (steel's ductility
+  is 0.12). A part that had left, waiting the three steps it took to cut it free, was a mechanism solved at the
+  cap of iterations: 2.9 m, then 9.4 m, and out of one step at **28.6 m/s**, the speed its pieces would start with.
+
+Drawn, that is a building bending, and bits of it flung about before they are debris.
+
+### What the page did with it (the player's path, software GPU, `game/lab/play_check.cjs bend`)
+
+Six ground columns of the market hall shot out with the engineer's view on, 70 s:
+
+| | Build of 25 November | Now |
+| --- | --- | --- |
+| The structure busy (moving or wearing) until | 70 s, the end of the run (6 joints wearing) | 24.7 s |
+| Structure jobs in the last 10 s | 40 | 10 (one a second carries the rubble's weight) |
+| Views written, chunks meshed in the last 10 s | BEFORE_VW | 0, 0 |
+| The longest a chunk's mesh waited | BEFORE_WAIT | 0 frames |
+| Engine time, page JS over the 70 s | BEFORE_MS | 48,360 ms, 6,884 ms |
+
+**The view stood still while the building worked.** A chunk's new mesh waited for the debris read-back that
+would show what left the building. With the GPU world asleep the page neither steps nor reads, so what the
+structure's steps wrote waited for ever: after the debris had settled the view of the hall was the picture of
+some seconds before, while the engine went on bending it, and it jumped to the present when anything woke the
+world. That is "the engineering view going off for this building".
+
+### What changed
+
+1. **A bound from the built place** (`structure::DYN_FAR_MOVE` 1 m, `DYN_FAR_TURN` 0.15 rad). A cell beyond
+   either has left, however slowly it got there; it is reported and kept no further out; and a cell that nothing
+   hit is no faster than a fall through 1 m, 4.43 m/s. Reason: past steel's ductility of 0.12 rad no joint of
+   the model holds a part, and the springs are small-turn springs, 1% out at 0.15 rad.
+2. **Wear in four steps, for 8 s at most** (`sim::WEAR_STEPS`, `WEAR_MAX_S`). A wearing joint softens in
+   quarters, so the network is the same between two of them and a lot that rests stays at rest; and what will
+   fail has failed 8 s after it came under its load. This changes the model: at 80% of its strength concrete
+   wore through in 17 s, now in 8 s; at 90% in 2 s as before. The compression of creep into seconds was always
+   the game's; a failure minutes after the last hit reads as a fault.
+3. **The view is drawn when it is written**, and nothing on the page waits for a read-back any more (next).
+4. **Debris is drawn from the frame it is made in** (`draw.js` `bornDebris`, KI-6). A piece or crumb made from
+   the standing structure is put into the read-backs that were issued before it existed, at the place it was
+   made, and the building's mesh changes when the engine answers. Until now the mesh waited, chunk by chunk, for
+   the read-back with the debris, and a chunk meshed for one change showed every later change to it too.
+   Frame by frame round a 0.7 m blast (answers 2 frames late, read-backs 2): on the build of 25 November 2 frames
+   with 0.73 m³ less drawn than exists; with the mesh held for the later change, 3 frames with 0.33 m³ more and
+   1 frame with 0.73 m³ less; now drawn equals what exists in every frame. `play_check hz144`: 5 frames and
+   52.85 m³ before, 0 now. The limit is 0 frames either way.
+
+### After (native, `cargo test --release -p sf-demo a_cut_building_rests -- --nocapture`)
+
+| Cut | Furthest cell | Fastest | Busy until | Solved after its first rest |
+| --- | --- | --- | --- | --- |
+| Office, 1 of 64 columns | 414 mm | 1.34 m/s | 10.6 s | 18 of 2,929 steps |
+| Office, 6 | 473 mm | 0.44 m/s | 35.3 s | 174 of 2,908 |
+| Villa, 1 of 28 | 5 mm | 0.02 m/s | 5.9 s | 28 of 2,988 |
+| Villa, 3 | 1,000 mm (the bound) | 4.43 m/s (the bound) | 59.2 s | 697 of 2,953 |
+| Market hall, 3 of 17 | 1,000 mm | 2.62 m/s | 20.5 s | 35 of 2,932 |
+| Market hall, 6 | 1,000 mm | 4.43 m/s | 12.6 s | 44 of 2,961 |
+| Mill, 3 of 21 | 1,000 mm | 1.95 m/s | 43.7 s | 372 of 2,949 |
+| Glass house, 3 of 8 | 543 mm | 1.14 m/s | 4.2 s | 4 of 2,894 |
+| Glass house, 6 | 317 mm | 2.77 m/s | 7.7 s | 69 of 2,951 |
+| Tenement, 6 of 65 | 1,000 mm | 0.42 m/s | 3.8 s | 5 of 2,958 |
+| Barn, 6 of 26 | 4 mm | 0.04 m/s | 0.6 s | 0 of 2,981 |
+
+Limits, written with the test: no cell beyond 1 m, 0.15 rad or 4.43 m/s; nothing moving or wearing after 90 s
+and nothing solved or written in the last 10 s; solved in at most half the steps after its first rest.
+
+The villa with three columns out is a slow collapse: 44 joints wear through one after another over 59 s, 1,373
+fail in all. It ends, which it did not; whether a minute is too long for a building to finish falling is a
+question of taste that the number 8 s (`WEAR_MAX_S`) answers, and it can be turned.
+
+### "Debris dancing, constantly changing its form": not reproduced as debris
+
+`play_check still` (two 1.2 m blasts, the ball three times, 25 s) and the tracked runs behind it follow every
+loose body and crumb, frame by frame: its shapes, the sizes it is drawn with, where it is. A piece that has lain
+still for half a second and then changes shape, drawn size or place is counted. On the build of 25 November:
+the blasts and balls at 60 frames a second, the market hall's cut at 60 and with a slow GPU emulated (20 frames
+a second, 14 ms a step, steps of 1/30 s), **0 shapes changed, 0 drawn sizes changed** in every run, and after
+the balls everything was asleep 8.5 s after the last one. So loose debris does not do it here.
+
+What does change form on that build is the damaged part of the building itself: with the dynamic structure a
+lot that has sagged 2 cm is drawn where it is, cut along its cells, also without the engineer's view, and its
+mesh was written anew 9 to 42 times in every 100 frames for as long as its joints wore, a hanging slab or beam
+end twitching, and for three frames at a time thrown metres out of place by the mechanism above. To a player
+that is debris. This is the same fault as the first report, and the numbers above are its numbers. **If what
+was seen was loose rubble on the ground, it is not explained**, and KI-3 stays open for that until the reporter
+has looked at this build.
+
+### "Performance feels worse": what the counts say
+
+The same cut on the builds of 19 and 25 November (tracked, software GPU, 700 frames) does the same work to
+the count: the same structure jobs, views written, chunks meshed, GPU steps; page JS 5.9 s against 5.5 s. Nothing
+between those two builds is slower in this scene. What is slower than it should be, on both, is what the first
+report describes: a damaged building costs a structure job four times a second, a view of 19,000 to 22,000
+numbers and three chunks meshed, with no end. That now ends (table above). Whether it is what was felt cannot be
+told from a software GPU: nothing has been measured on a real one since 9 November (KI-12). A benchmark report
+from the reporter's machine (key K, Copy) under `bench/` is what decides it.

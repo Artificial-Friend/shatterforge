@@ -238,7 +238,7 @@ Tests:
 A building eaten away bit by bit stood unchanged while every joint was under strength, however close, and then one more cut failed it all at once: it seemed to float, then to be triggered. Concrete and masonry under a sustained load above about 70-75% of their short-term strength fail in time (creep rupture). Now:
 - Each structure check carries the time since the last one (the page's virtual clock in the lab).
 - A joint or a face inside a brick loaded past its material's sustained share of strength wears by `dt × WEAR_RATE × x²`, where x is how far past that share it is (0 there, 1 at full strength). The shares: concrete and brick 0.75 (creep rupture), timber 0.7 (duration of load); steel and glass do not wear (no creep at room temperature). A joint takes the lower of its two bricks' shares. Worn through, it fails as if over strength: reinforced concrete and brick crack first, the rest part. A crack's wear starts again from zero.
-- A cracked joint is half as stiff, and wear softens it further, to 0.4 of that when worn through. Its load moves to its neighbours, which may then wear in turn.
+- A cracked joint is half as stiff, and wear softens it further, to 0.4 of that when worn through. Its load moves to its neighbours, which may then wear in turn. Since 30 November it softens in four steps, not continuously, and wears through in 8 s at most: written in 127ths every structure step changed the network, and a building with one wearing joint never came to rest (docs/LAB.md, 30 November).
 - While any joint is wearing, the page checks every 250 ms.
 
 Game time is compressed (real creep rupture takes hours): for concrete and brick, a joint at 90% wears through in about 2 s and one at 80% in about 17 s.
