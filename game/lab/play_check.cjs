@@ -18,10 +18,10 @@
 // fixes is in docs/LAB.md, "The player's page".
 const { chromium } = require(process.env.PW || 'playwright'); const fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '..', '..'), out = path.join(root, 'lab-results');
-// A hole may show before its debris: the page's copy of the bricks changes when the engine answers, the debris
-// shows with the first read-back issued after it was made. With the answers 2 frames and the read-backs 2 frames
-// behind, that is at most 3 frames for one answer; the limit is two answers in a row, 2 x (read-back lag + 1) frames,
-// written 24 Nov with the check.
+// A hole does not show before its debris (limit 0 frames since 30 Nov: KI-6; it was 2 x (read-back lag + 1), and
+// measured 2 frames at 60 Hz and 5 at 144 Hz, 52.85 m3 once). The page holds a chunk's mesh for the debris of the
+// later of two changes to it, draw.js CHUNK_HOLD; until then the first change's debris is drawn over the place it
+// left, and that, more drawn than exists, may last 2 x (read-back lag + 1) frames.
 const holeFrames = (cfg) => 2 * (cfg.readLag + 1);
 const LOW = { phys: 'low', gfx: 'low', debris: 1500, crumbs: 64, rubble: 16, substeps: 6, colors: 10, gShadows: 0, gMap: 0, gPx: 1 };
 const acts = (k) => [{ f: Math.round(300 * k), code: 'setRadius(0.7); doBlast();' }, { f: Math.round(420 * k), code: 'setRadius(1.2); doBlast();' }, { f: Math.round(560 * k), code: "setRadius('ball'); fireBall();" }];
@@ -46,11 +46,11 @@ const CASES = {
   //   - in the last 10 s the structure is not moving and not wearing, and the page does nothing for it: no view
   //     written, no chunk meshed, and no structure job but the one a second that carries the rubble's weight;
   //   - nothing lying still changes: no shape, no drawn size, no move over 2 mm in a frame, in those 10 s.
-  bend: { cfg: { script: [{ f: 30, code: "{ const el = $('s-view'); el.value = 1; el.dispatchEvent(new Event('input')); }" }, { f: 120, code: "for (const c of [[-9, -8.5], [-9, -2.5], [-9, 3.5], [-6, -11.625], [-3, -11.625], [-3, -8.5]]) for (const y of [0.9, 2.2]) jobs.blast.push({ op: 'blast', x: c[0], y, z: c[1], r: 0.9, ctx: { d: [0, 0, 1], t0: performance.now() } }); pump();" }], stopAt: 4200, every: 60, track: 1 }, expect: 'track', quiet: 600 },
+  bend: { cfg: { script: [{ f: 30, code: "{ const el = $('s-view'); el.value = 1; el.dispatchEvent(new Event('input')); }" }, { f: 120, code: "for (const c of [[-9, -8.5], [-9, -2.5], [-9, 3.5], [-6, -11.625], [-3, -11.625], [-3, -8.5]]) for (const y of [0.9, 2.2]) jobs.blast.push({ op: 'blast', x: c[0], y, z: c[1], r: 0.9, ctx: { d: [0, 0, 1], t0: performance.now() } }); pump();" }], stopAt: 4200, every: 60, track: 1 }, expect: 'track', quiet: 600, shots: { frames: [110, 135, 160, 220, 400, 900, 1500, 4190], cam: [-32, 14, -30, -2, 6, -2] } },
   // what the player does, then watching (KI-3, "debris dancing, constantly changing its form"): two blasts at what
   // he looks at, the ball three times, 25 s in all. In the last 10 s everything is asleep and nothing lying still
   // changes (as above).
-  still: { cfg: { script: [{ f: 120, code: 'setRadius(1.2); doBlast();' }, { f: 200, code: 'setRadius(1.2); doBlast();' }, { f: 300, code: "setRadius('ball'); fireBall();" }, { f: 420, code: 'fireBall();' }, { f: 540, code: 'fireBall();' }], stopAt: 1500, every: 60, track: 1 }, expect: 'track', quiet: 600, asleep: true },
+  still: { cfg: { script: [{ f: 120, code: 'setRadius(1.2); doBlast();' }, { f: 200, code: 'setRadius(1.2); doBlast();' }, { f: 300, code: "setRadius('ball'); fireBall();" }, { f: 420, code: 'fireBall();' }, { f: 540, code: 'fireBall();' }], stopAt: 1500, every: 60, track: 1 }, expect: 'track', quiet: 600, asleep: true, shots: { frames: [110, 130, 210, 320, 440, 560, 700, 1490], cam: [34, 9, -34, 4, 5, -6] } },
   lost: { cfg: { script: [{ f: 200, code: 'dev.destroy();' }, { f: 230, code: 'setRadius(1.2); doBlast();' }], stopAt: 300 }, expect: 'said', key: 'lost' },
 };
 const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', 'nogpu'];
@@ -64,7 +64,9 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
     const cs = CASES[name]; if (!cs) { console.log(`FAIL play ${name}: no such case`); failed = true; continue; }
     const cfg = { fast: 1, noRender: 1, jobLag: 2, readLag: 2, every: 10, ...cs.cfg };
     const b = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] });
-    const p = await b.newPage({ viewport: { width: 400, height: 250 } });
+    // (SF_SHOTS=1: pictures at the frames a case names, from its camera, into lab-results/shots/; looked at by a person)
+    const shots = process.env.SF_SHOTS && cs.shots ? cs.shots : null; if (shots) { cfg.shots = shots.frames; cfg.shotCam = shots.cam; }
+    const p = await b.newPage({ viewport: shots ? { width: 960, height: 600 } : { width: 400, height: 250 } });
     const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.route('**/three.min.js', r => r.fulfill({ body: threeJs, contentType: 'text/javascript' }));
     await p.addInitScript(([c]) => { window.__HCFG = c; if (c.bench) localStorage.setItem('sf-bench', c.bench); if (c.saved) localStorage.setItem('sf-settings', JSON.stringify(c.saved)); }, [cfg]);
@@ -81,7 +83,8 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
       } else
       await p.evaluate(() => { __H.install(); $('go').click(); locked = true; });
       for (let i = 0; i < 4000; i++) { await new Promise(r => setTimeout(r, 2000)); if (await p.evaluate(() => __H.done)) break; }
-      const end = await p.evaluate(() => ({ done: __H.done, samples: __H.samples, log: __H.log, state: diagnosis(), moved: [...debrisBorn].filter(([b, f]) => !f.orig).slice(0, 5).map(([b, f]) => [b, f.p.map(x => +x.toFixed(1)), lastBodies ? [0, 1, 2].map(k => +lastBodies[(b - 1) * 7 + k].toFixed(1)) : null, (gpu.bodyShapes.get(b) || []).length, Math.round(gpu.bodies[b - 1].mass)]), deficit: __H.def || null, alert: $('alert').hidden ? '' : $('alert').textContent, hud: $('hud').textContent.slice(0, 400) }));
+      const end = await p.evaluate(() => ({ done: __H.done, samples: __H.samples, log: __H.log, state: diagnosis(), moved: [...debrisBorn].filter(([b, f]) => !f.orig).slice(0, 5).map(([b, f]) => [b, f.p.map(x => +x.toFixed(1)), lastBodies ? [0, 1, 2].map(k => +lastBodies[(b - 1) * 7 + k].toFixed(1)) : null, (gpu.bodyShapes.get(b) || []).length, Math.round(gpu.bodies[b - 1].mass)]), deficit: __H.def || null, surplus: __H.sur || null, alert: $('alert').hidden ? '' : $('alert').textContent, hud: $('hud').textContent.slice(0, 400) }));
+      if (shots) { const sh = await p.evaluate(() => __H.shots || {}); fs.mkdirSync(path.join(out, 'shots'), { recursive: true }); for (const k in sh) fs.writeFileSync(path.join(out, 'shots', `${name}_${String(k).padStart(4, '0')}.jpg`), Buffer.from(sh[k].split(',')[1], 'base64')); }
       const S = end.samples, last = S[S.length - 1] || {}, why = res.why, tot = (x) => x.stat + x.bod + x.par, drawn = (x) => x.statDrawn + x.drawnB + x.drawnP;
       const need = (ok, text) => { if (!ok) why.push(text); };
       need(end.done, 'the run did not end'); need(!errs.length, 'page errors: ' + errs.slice(0, 2).join(' | ')); need(!end.log.length, 'harness log: ' + end.log.slice(0, 3).join(' | '));
@@ -93,12 +96,12 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
         // drawn is what exists: at the end, and never behind for two samples running
         let behind = 0, run = 0; const behindAt = []; for (const x of S) { const off = Math.abs(drawn(x) - tot(x)) > 0.05; run = off ? run + 1 : 0; behind = Math.max(behind, run); if (off) behindAt.push([x.f, +(drawn(x) - tot(x)).toFixed(2), x.pendCh, x.busy, x.read]); }
         const ballMoved = last.ballP && S.find(x => x.ballP) ? Math.hypot(...last.ballP.map((v, k) => v - S.find(x => x.ballP).ballP[k])) : 0;
-        Object.assign(res, { gpu: start.gpu, worker: start.worker, self_test: start.selfTest, total_m3: +T0.toFixed(2), worst_change_m3: +worst.toFixed(3), left_structure_m3: +(before.stat - last.stat).toFixed(2), pieces_and_crumbs_m3: +((last.bod + last.par) - (before.bod + before.par)).toFixed(2), drawn_end_m3: +drawn(last).toFixed(2), exists_end_m3: +tot(last).toFixed(2), hole_before_debris: end.deficit, moved_at_rest: end.moved, removed: { budget: last.capped, far: last.pFar + last.bFar, crushed: last.pCrushed, dust: last.dust, lost: last.lost }, ball: { live: last.balls, moved_m: +ballMoved.toFixed(1), look_ahead: last.punch, broke_m3: +(mid.stat - last.stat).toFixed(2) }, debris_counted_at_rest: before.dLive, issues: last.issues, steps: last.steps, frames: last.f });
+        Object.assign(res, { gpu: start.gpu, worker: start.worker, self_test: start.selfTest, total_m3: +T0.toFixed(2), worst_change_m3: +worst.toFixed(3), left_structure_m3: +(before.stat - last.stat).toFixed(2), pieces_and_crumbs_m3: +((last.bod + last.par) - (before.bod + before.par)).toFixed(2), drawn_end_m3: +drawn(last).toFixed(2), exists_end_m3: +tot(last).toFixed(2), hole_before_debris: end.deficit, debris_over_its_place: end.surplus, moved_at_rest: end.moved, removed: { budget: last.capped, far: last.pFar + last.bFar, crushed: last.pCrushed, dust: last.dust, lost: last.lost }, ball: { live: last.balls, moved_m: +ballMoved.toFixed(1), look_ahead: last.punch, broke_m3: +(mid.stat - last.stat).toFixed(2) }, debris_counted_at_rest: before.dLive, issues: last.issues, steps: last.steps, frames: last.f });
         need(start.gpu, 'no GPU world: ' + start.warn); need(start.worker === (cs.worker !== false), `engine ${start.worker ? 'in a worker' : 'inline'}`);
         need(start.selfTest && start.selfTest.ok, 'the GPU self-check failed: ' + JSON.stringify(start.selfTest));
         need(worst < 0.05, `volume changed by ${worst.toFixed(3)} m3`);
         need(before.stat - last.stat > 1, `only ${(before.stat - last.stat).toFixed(2)} m3 left the structure`);
-        need(Math.abs(drawn(last) - tot(last)) < 0.02, `drawn ${drawn(last).toFixed(2)} m3 of ${tot(last).toFixed(2)}`); need(end.deficit && end.deficit.longest <= holeFrames(cfg), `less drawn than exists for ${end.deficit ? end.deficit.longest : '?'} frames running (at frame ${end.deficit ? end.deficit.at : '?'})`);
+        need(Math.abs(drawn(last) - tot(last)) < 0.02, `drawn ${drawn(last).toFixed(2)} m3 of ${tot(last).toFixed(2)}`); need(end.deficit && end.deficit.longest === 0, `less drawn than exists for ${end.deficit ? end.deficit.longest : '?'} frames running, ${end.deficit ? (-end.deficit.worst).toFixed(2) : '?'} m3 at the worst (at frame ${end.deficit ? end.deficit.at : '?'}; limit 0: KI-6)`); need(end.surplus && end.surplus.longest <= holeFrames(cfg), `more drawn than exists for ${end.surplus ? end.surplus.longest : '?'} frames running (limit ${holeFrames(cfg)})`);
         need(last.capped + last.pFar + last.bFar + last.pCrushed + last.dust + last.lost === 0, 'debris removed: ' + JSON.stringify(res.removed));
         need(last.balls === 1 && ballMoved > 5, `the ball: ${last.balls} live, moved ${ballMoved.toFixed(1)} m`); need(last.punch[0] > 0 && mid.stat - last.stat > 0.05, `the ball broke ${(mid.stat - last.stat).toFixed(2)} m3 (look-ahead ${last.punch})`);
         // (the Quarter has 223 pieces of furniture. Before the fix all of them counted, from the first frame. Those
@@ -109,8 +112,8 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
       } else if (cs.expect === 'track') {
         const tk = await p.evaluate(() => ({ trk: __H.trk, dance: __H.dance, cnt: __H.cnt }));
         const T = tk.trk, N = T.length, q0 = T[N - 1 - cs.quiet], qe = T[N - 1], d = (i) => qe[i] - q0[i], Q = T.slice(N - cs.quiet);
-        // (the longest a chunk waited: frames in a row with any waiting)
-        let wait = 0, run = 0; for (const x of T) { run = x[26] > 0 ? run + 1 : 0; if (run > wait) wait = run; }
+        // (the longest any chunk waited for its mesh, frames)
+        const wait = Math.max(...T.map(x => x[26]));
         const busyUntil = (() => { for (let k = N - 1; k >= 0; k--) if (T[k][1] || T[k][22] > 0) return T[k][0]; return 0; })();
         Object.assign(res, { gpu: start.gpu, worker: start.worker, frames: N, quiet_frames: cs.quiet, chunk_waited_frames: wait, structure_busy_until_s: +(busyUntil / 60).toFixed(1),
           in_quiet: { moving_frames: Q.filter(x => x[1]).length, wearing: qe[22], view_writes: d(6), chunks_meshed: d(8), structure_jobs: d(12), engine_ms: d(14), page_js_ms: d(25), awake: Math.max(...Q.map(x => x[3])), crumbs_awake: Math.max(...Q.map(x => x[4])), shapes_changed: d(17), drawn_changed: d(18), moved: d(19), crumbs_moved: d(20), crumbs_turned: d(21) },

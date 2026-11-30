@@ -4156,6 +4156,7 @@ function perfAdd(name, d) { perf[name] = perf[name] == null ? d : perf[name] * 0
 // 24 chunks waiting after 100 frames in play_check bend.)
 function flushChunks() { if (!pendingChunks.length) return; const due = new Set(pendingChunks.map(e => e.k)); pendingChunks = []; for (const k of due) chunkMesh(k); }
 const MAX_READS = 3;
+const CHUNK_HOLD = 3;
 let lastReadReal = -1, drawnFinal = null;
 function pullDebris() {
   if (!gpu || !diag.readback || reading >= MAX_READS) return;
@@ -4191,10 +4192,17 @@ function pullDebris() {
     const t0 = performance.now();
     // the building's mesh changes in the frame the debris that replaces it first shows: with the first
     // read-back issued after that debris was made
+    // (a chunk changed twice, by two answers of the engine one after the other, waits for the later one's debris:
+    // meshed for the first, it showed the second change too, a part cut free whose body was still a read-back
+    // away and so in neither picture for 2 frames, 5 at 144 Hz, 52.85 m3 once: play_check hz144, 24 Nov. Until then
+    // the first change's debris is drawn over the place it left. At most `CHUNK_HOLD` read-backs past its first
+    // need: a chunk that changes every frame of a collapse is not held through it.)
     if (pendingChunks.length) {
-      const due = new Set(), keep = [];
-      for (const e of pendingChunks) { if (e.need <= seq) due.add(e.k); else keep.push(e); }
-      pendingChunks = keep; for (const k of due) chunkMesh(k);
+      const first = new Map(), latest = new Map();
+      for (const e of pendingChunks) { if (!first.has(e.k) || e.need < first.get(e.k)) first.set(e.k, e.need); if (!latest.has(e.k) || e.need > latest.get(e.k)) latest.set(e.k, e.need); }
+      const due = new Set();
+      for (const [k, n1] of first) if (latest.get(k) <= seq || seq >= n1 + CHUNK_HOLD) due.add(k);
+      if (due.size) { pendingChunks = pendingChunks.filter(e => !due.has(e.k)); for (const k of due) chunkMesh(k); }
     }
     r.t = clock();
     // shapes are matched between read-backs by slot and generation (a reused slot holds another body)

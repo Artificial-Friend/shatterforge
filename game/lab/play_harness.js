@@ -92,7 +92,10 @@
       if (e && e[8] === cur[8] && e[7] === 2 && cur[7] === 2) { pStill++; if (Math.hypot(cur[0] - e[0], cur[1] - e[1], cur[2] - e[2]) > 0.002) H.dance.pMoved++; if (1 - Math.abs(cur[3] * e[3] + cur[4] * e[4] + cur[5] * e[5] + cur[6] * e[6]) > 1e-6) H.dance.pTurned++; }
       H.par.set(i, cur);
     }
-    H.trk.push([f, structMoving ? 1 : 0, +(structSag * 1000).toFixed(2), gpu ? gpu.stats.awake : 0, gpu ? gpu.stats.pActive : 0, stepsDone, c.view, c.viewFloats, c.remesh, c.statics, c.staticShapes, c.added, (c.jobs.structure || 0), (c.jobs.impacts || 0), Math.round(c.engineMs), still, pStill, H.dance.shapes, H.dance.drawn, H.dance.moved, H.dance.pMoved, H.dance.pTurned, structWearing || 0, +(structRatio || 0).toFixed(3), typeof debrisCapped !== 'undefined' ? debrisCapped : 0, Math.round(H.cbMs), typeof pendingChunks !== 'undefined' ? pendingChunks.length : 0]);
+    // (how long the chunk that has waited longest for its mesh has waited, in frames)
+    let waitAge = 0;
+    if (typeof pendingChunks !== 'undefined') { H.pc = H.pc || new Map(); const now = new Set(); for (const e of pendingChunks) { const k = e.k + ':' + e.need; now.add(k); if (!H.pc.has(k)) H.pc.set(k, f); waitAge = Math.max(waitAge, f - H.pc.get(k)); } for (const k of H.pc.keys()) if (!now.has(k)) H.pc.delete(k); }
+    H.trk.push([f, structMoving ? 1 : 0, +(structSag * 1000).toFixed(2), gpu ? gpu.stats.awake : 0, gpu ? gpu.stats.pActive : 0, stepsDone, c.view, c.viewFloats, c.remesh, c.statics, c.staticShapes, c.added, (c.jobs.structure || 0), (c.jobs.impacts || 0), Math.round(c.engineMs), still, pStill, H.dance.shapes, H.dance.drawn, H.dance.moved, H.dance.pMoved, H.dance.pTurned, structWearing || 0, +(structRatio || 0).toFixed(3), typeof debrisCapped !== 'undefined' ? debrisCapped : 0, Math.round(H.cbMs), waitAge]);
   };
   async function tick() {
     if (H.gate) {
@@ -119,7 +122,9 @@
     H.cbMs += realNow() - tcb;
     if (H.gate && (C.shots || []).includes(H.f - H.f0)) { try { H.shot(); } catch (e) { H.log.push('shot: ' + e.message); } }
     // (every frame: is less drawn than exists, and for how many frames running)
-    if (H.gate && H.sample && !C.noGpu) { try { const x = H.sample(), d = (x.statDrawn + x.drawnB + x.drawnP) - (x.stat + x.bod + x.par); H.def = H.def || { run: 0, longest: 0, worst: 0, frames: 0, at: 0 }; if (d < -0.05) { H.def.run++; H.def.frames++; H.def.worst = Math.min(H.def.worst, d); if (H.def.run > H.def.longest) { H.def.longest = H.def.run; H.def.at = x.f; } } else H.def.run = 0; } catch (e) {} }
+    if (H.gate && H.sample && !C.noGpu) { try { const x = H.sample(), d = (x.statDrawn + x.drawnB + x.drawnP) - (x.stat + x.bod + x.par); H.def = H.def || { run: 0, longest: 0, worst: 0, frames: 0, at: 0 }; if (d < -0.05) { H.def.run++; H.def.frames++; H.def.worst = Math.min(H.def.worst, d); if (H.def.run > H.def.longest) { H.def.longest = H.def.run; H.def.at = x.f; } } else H.def.run = 0;
+      // (and more drawn than exists: debris drawn over the place it left, while its chunk waits for a later change's debris)
+      H.sur = H.sur || { run: 0, longest: 0, worst: 0, frames: 0, at: 0 }; if (d > 0.05) { H.sur.run++; H.sur.frames++; H.sur.worst = Math.max(H.sur.worst, d); if (H.sur.run > H.sur.longest) { H.sur.longest = H.sur.run; H.sur.at = x.f; } } else H.sur.run = 0; } catch (e) {} }
     if (H.gate && C.track && H.trk) { try { H.track(); } catch (e) { if (H.log.length < 20) H.log.push('track: ' + e.message + ' ' + String(e.stack).split('\n')[1]); } }
     if (H.gate && H.sample && (H.f - H.f0) % H.every === 0) { try { H.samples.push(H.sample()); } catch (e) { H.log.push('sample: ' + e.message); } }
     if (H.gate && H.f - H.f0 >= H.stopAt) { H.done = true; return; }
