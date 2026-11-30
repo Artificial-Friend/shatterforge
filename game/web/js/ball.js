@@ -52,16 +52,21 @@ function ballBearing(body, p, r) {
   // 0.41 r out, then rises at 45 degrees to the centre's height at 1.41 r - d. Sampled to 0.9 r as a sphere, the
   // ball lying in a hole 0.95 r wide touched nothing: lab qroofball, at rest on a rim for 8 s with no bearing found)
   const under = (d) => r * Math.min(1, 1.414 - d);
-  // (and beyond its radius, to the discs' corners: a sphere touches nothing out there, this body does. The page's
-  // ball benchmark, 30 Nov, two runs of three: the ball hung at y 32.7 and at y 20.33 with nothing under it within
-  // r + 1 m out to 1.0 r, bore on nothing and went no further, 11.10 and 23.44 m down: play_check benchball)
-  for (const d of [0, 0.3, 0.55, 0.75, 0.9, 1.0, 1.15, 1.3]) for (let k = 0; k < (d ? 12 : 1); k++) {
+  const ring = (d) => { for (let k = 0; k < (d ? 12 : 1); k++) {
     const a = k * Math.PI / 6, x = p[0] + d * r * Math.cos(a), z = p[2] + d * r * Math.sin(a);
     const ts = E.raycast(x, p[1], z, 0, -1, 0, r + 1), st = ts >= 0 ? p[1] - ts : -1e9;
     const hit = rayDebris([x, p[1], z], [0, -1, 0], r + 1, body), dt = hit ? p[1] - hit.t : -1e9;
     if (Math.max(st, dt) < -1e8) continue;
     pts.push({ x, z, gap: (p[1] - under(d)) - Math.max(st, dt), st, dt, slot: hit ? hit.slot : 0 });
-  }
+  } };
+  for (const d of [0, 0.3, 0.55, 0.75, 0.9, 1.0]) ring(d);
+  // (and beyond its radius, to the discs' corners, when there is nothing under the sphere: a sphere touches nothing
+  // out there, this body does. The page's ball benchmark, 30 Nov, two runs of three: the ball hung at y 32.7 and
+  // at y 20.33 with nothing under it within r + 1 m out to 1.0 r, bore on nothing and went no further, 11.10 and
+  // 23.44 m down: play_check benchball. Only then: sampled out there always, lab qroofball went 20.79 m down for
+  // 26.05, bearing on the structure at one point for seconds (not traced; a floor's rim it is passing would come out
+  // nearest there and take the weight from what the ball lies on).)
+  if (!pts.length) for (const d of [1.15, 1.3]) ring(d);
   if (!pts.length) return { onS, onP, why: `nothing under it within ${(r + 1).toFixed(1)} m out to 1.3 r` };
   // (the nearest thing under it, up to 1.5 m off this profile: a ball at rest lies on something, and the discs'
   // corners reach 0.16 r further than the profile, 0.4 m for the 5 m ball. With a limit of 0.3 m the ball wedged
@@ -87,6 +92,7 @@ function placeBall(x, z, r) {
 // fragments go as they would, at once, not a second later with the next rest loads. Balls over 10 t only: the
 // game's ball, 514 kg, bears 5 kN, which everything carries.
 let ballWeightNext = 0;
+let ballBare = 0, ballBareMost = 0;
 function ballWeights() {
   if (window.__dbg && !(window.__bw = (window.__bw || 0) + 1 & 63)) console.warn(`ballWeights: gpu ${!!gpu} bodies ${!!lastBodies} vel ${!!lastVel} clock ${clock().toFixed(0)} next ${ballWeightNext.toFixed(0)}`);
   if (!gpu || !lastBodies || !lastVel || clock() < ballWeightNext) return;
@@ -98,6 +104,8 @@ function ballWeights() {
     const pos = [lastBodies[o], lastBodies[o + 1], lastBodies[o + 2]]; if (!(pos[1] - b.ballR > 1)) continue;
     const bear = ballBearing(i, pos, b.ballR), n = bear.onS.length + bear.onP.length;
     if (window.__dbg) console.warn(`ballWeights: ball ${i} y ${pos[1].toFixed(2)} onS ${bear.onS.length} onP ${bear.onP.length} ${bear.why || ''}`);
+    // (how long a heavy ball at rest has borne on nothing, in asks, four a second: play_check benchball)
+    if (n) ballBare = 0; else if (++ballBare > ballBareMost) ballBareMost = ballBare;
     if (bear.onP.length) { bearOnPieces(bear.onP.map(q => ({ ...q, f: b.mass * 9.81 / n, rBall: b.ballR }))); pump(); }
   }
 }

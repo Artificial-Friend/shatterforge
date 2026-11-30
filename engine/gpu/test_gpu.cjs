@@ -6,7 +6,7 @@ const { chromium } = require(process.env.PW || 'playwright');
 const fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '..', '..');
 const wasm = fs.readFileSync(path.join(root, 'target/wasm32-unknown-unknown/release/sf_demo.wasm')).toString('base64');
-const ALL = ['box', 'determinism', 'stack', 'column', 'bounce', 'incline', 'wall', 'bullet', 'passby', 'wedge', 'sleeper', 'crushgive', 'crushride', 'hardland', 'stumpland', 'crumbpop', 'crumbnest', 'wokenstill', 'pinched', 'tread', 'snapmass', 'crumbrest', 'beam', 'plate', 'sleep', 'pile', 'events', 'paircount', 'reuse', 'inherit', 'particles', 'pland', 'heapcreep', 'pilesleep', 'farwake', 'wakenear', 'spin', 'stuck', 'chain', 'rubble', 'sandwich', 'compound', 'crush', 'pinch', 'landing', 'bound', 'stumps', 'wakeup', 'snap', 'hulls', 'hullpairs', 'hullthrow', 'redpairs', 'freehull', 'freehullp'];  // 'bouncedbg' traces a bounce
+const ALL = ['box', 'determinism', 'stack', 'column', 'bounce', 'incline', 'wall', 'bullet', 'passby', 'wedge', 'sleeper', 'crushgive', 'crushride', 'hardland', 'stumpland', 'crumbpop', 'crumbnest', 'wokenstill', 'wokenheap', 'pinched', 'tread', 'snapmass', 'crumbrest', 'beam', 'plate', 'sleep', 'pile', 'events', 'paircount', 'reuse', 'inherit', 'particles', 'pland', 'heapcreep', 'pilesleep', 'farwake', 'wakenear', 'spin', 'stuck', 'chain', 'rubble', 'sandwich', 'compound', 'crush', 'pinch', 'landing', 'bound', 'stumps', 'wakeup', 'snap', 'hulls', 'hullpairs', 'hullthrow', 'redpairs', 'freehull', 'freehullp'];  // 'bouncedbg' traces a bounce
 // (heap is out of the default run since 18 November: it fails, a known problem written down in docs/GPU.md,
 // "Still to do": the slab lands corner first on the heap and rocks, its centre up at 1.04 m/s for a limit of 0.76.
 // Run it by name: node engine/gpu/test_gpu.cjs heap)
@@ -1265,7 +1265,11 @@ const scenes = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
       const w = await GpuWorld.create(dev, [{ shapes: [{ p: [2.2, 0.5, 0], q: [0, 0, 0, 1], h: [1, 0.5, 1], mat: MAT.concrete }], v: [0, 0, 0], w: [0, 0, 0] }], { substeps: 12, sleep: true, maxBodies: 8, maxShapes: 16, maxParticles: 4096 });
       const list = []; for (let i = 0; i < 300; i++) list.push({ p: [0.15 + rand() * 0.9, 0.2 + rand() * 1.2, (rand() - 0.5) * 2.0], v: [0, 0, 0], r: 0.1 * (0.8 + 0.4 * rand()), mat: MAT.concrete });
       w.addParticles(list);
-      const count = async () => { await dev.queue.onSubmittedWorkDone(); await settle(); const pr = await w.readParticles(); let a = 0; for (let i = 0; i < pr.n; i++) if (pr.data[i * 12 + 10] === 1) a++; return a; };
+      // (counted: the awake crumbs that do not touch the block, further than 5 cm from its box. Those that lean
+      // on it are woken with it, as they must be: asleep they bear nothing, GPU test wokenheap. With no crumb woken
+      // at all, the first form of this fix, this scene had 0 and a block on a heap sank 4.35 cm.)
+      let touching = 0;
+      const count = async () => { await dev.queue.onSubmittedWorkDone(); await settle(); const pr = await w.readParticles(); let a = 0, t = 0; for (let i = 0; i < pr.n; i++) if (pr.data[i * 12 + 10] === 1) { const x = pr.data[i * 12], y = pr.data[i * 12 + 1], z = pr.data[i * 12 + 2], r = pr.data[i * 12 + 11]; const d = Math.hypot(Math.max(1.2 - x, 0, x - 3.2), Math.max(-y, 0, y - 1), Math.max(-1 - z, 0, z - 1)); if (d > r + 0.05) a++; else t++; } touching = Math.max(touching, t); return a; };
       for (let f = 0; f < 420; f++) w.step(1 / 60);
       const before = await count(), r0 = await w.readPose(), blockAsleep = r0.sleeping ? r0.sleeping[0] : -1;
       w.wakeNear([3.1, 0, -0.2], [3.4, 1, 0.2]);
@@ -1273,7 +1277,32 @@ const scenes = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
       for (let f = 1; f <= 40; f++) { w.step(1 / 60); if (f % 2 === 0) { const a = await count(); most = Math.max(most, a); each.push(a); const r = await w.readPose(); if (r.sleeping && !r.sleeping[0]) woke = 1; } }
       const r1 = await w.readPose(), moved = Math.hypot(r1.body[0] - r0.body[0], r1.body[1] - r0.body[1], r1.body[2] - r0.body[2]);
       w.destroy();
-      check('wokenstill', before === 0 && blockAsleep === 1 && woke === 1 && most === 0 && moved < 0.001, { crumbs_awake_before: before, block_asleep_before: blockAsleep, block_was_woken: woke, crumbs_awake_most: most, crumbs_awake_each_2_frames: each, block_moved_m: +moved.toFixed(5) });
+      check('wokenstill', before === 0 && blockAsleep === 1 && woke === 1 && most === 0 && moved < 0.001, { crumbs_awake_before: before, block_asleep_before: blockAsleep, block_was_woken: woke, crumbs_awake_most: most, crumbs_awake_each_2_frames: each, crumbs_touching_the_block_awake_most: touching, block_moved_m: +moved.toFixed(5) });
+    }
+    if (scenes.includes('wokenheap')) {
+      // The other side of wokenstill: a block (21.6 t) asleep ON a heap of 400 sleeping crumbs over a sleeping slab,
+      // woken by a box that touches it (a brick of the structure near it removed). Since 30 Nov a woken body wakes
+      // the crumbs under its box only once it has moved 1 cm; a sleeping crumb must still bear it meanwhile, or it
+      // sinks that centimetre into the heap, wakes it and is pushed out again. Asked after lab qoffice had 6 energy
+      // gains and qroofball a launch on the build with that change, where the build before had 0 and 0.
+      let rnd = 5; const rand = () => { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; };
+      const w = await GpuWorld.create(dev, [{ shapes: [{ p: [0, 0.15, 0], q: [0, 0, 0, 1], h: [2.5, 0.15, 2.5], mat: MAT.concrete }], v: [0, 0, 0], w: [0, 0, 0] }], { substeps: 12, sleep: true, maxBodies: 8, maxShapes: 16, maxParticles: 4096 });
+      const list = []; for (let i = 0; i < 400; i++) list.push({ p: [(rand() - 0.5) * 3.6, 0.5 + rand() * 1.0, (rand() - 0.5) * 3.6], v: [0, 0, 0], r: 0.1 * (0.8 + 0.4 * rand()), mat: MAT.concrete });
+      w.addParticles(list);
+      for (let f = 0; f < 240; f++) w.step(1 / 60);
+      await dev.queue.onSubmittedWorkDone(); await settle();
+      const pr0 = await w.readParticles(); let top = 0.3; for (let i = 0; i < pr0.n; i++) { const st = pr0.data[i * 12 + 10]; if (!st || st === 3) continue; if (Math.abs(pr0.data[i * 12]) < 1.6 && Math.abs(pr0.data[i * 12 + 2]) < 1.6) top = Math.max(top, pr0.data[i * 12 + 1] + pr0.data[i * 12 + 11]); }
+      const [bb] = w.addBodies([{ shapes: [{ p: [0, top + 0.5 + 0.005, 0], q: [0, 0, 0, 1], h: [1.5, 0.5, 1.5], mat: MAT.concrete }], v: [0, 0, 0], w: [0, 0, 0] }]);
+      const read = async () => { await dev.queue.onSubmittedWorkDone(); await settle(); const r = await w.readPose(), pr = await w.readParticles(); let a = 0, up = 0; for (let i = 0; i < pr.n; i++) { if (pr.data[i * 12 + 10] === 1) { a++; up = Math.max(up, pr.data[i * 12 + 4]); } } return { y: r.body[(bb - 1) * 7 + 1], vy: r.vel[(bb - 1) * 3 + 1], asleep: r.sleeping[bb - 1], crumbs: a, crumbUp: up }; };
+      for (let f = 0; f < 600; f++) w.step(1 / 60);
+      const s0 = await read();
+      w.wakeNear([1.3, s0.y - 0.3, -0.2], [1.8, s0.y + 0.3, 0.2]);
+      let lo = s0.y, hi = s0.y, maxUp = 0, crumbsMost = 0, crumbUp = 0, woke = 0; const ys = [];
+      for (let f = 1; f <= 120; f++) { w.step(1 / 60); if (f % 2 === 0) { const s = await read(); lo = Math.min(lo, s.y); hi = Math.max(hi, s.y); maxUp = Math.max(maxUp, s.vy); crumbsMost = Math.max(crumbsMost, s.crumbs); crumbUp = Math.max(crumbUp, s.crumbUp); if (!s.asleep) woke = 1; if (f % 10 === 0) ys.push(+s.y.toFixed(4)); } }
+      const s1 = await read();
+      w.destroy();
+      check('wokenheap', s0.asleep === 1 && s0.crumbs === 0 && woke === 1 && s0.y - lo < 0.002 && hi - s0.y < 0.002 && maxUp < 0.02 && crumbUp < 0.5 && s1.asleep === 1,
+        { asleep_before: s0.asleep, crumbs_awake_before: s0.crumbs, woken: woke, sank_m: +(s0.y - lo).toFixed(4), rose_m: +(hi - s0.y).toFixed(4), block_max_up_ms: +maxUp.toFixed(3), crumbs_awake_most: crumbsMost, crumb_max_up_ms: +crumbUp.toFixed(2), asleep_after_2s: s1.asleep, y_start: +s0.y.toFixed(4), y_each_10_frames: ys });
     }
     if (scenes.includes('heapcreep')) {
      const res = {};

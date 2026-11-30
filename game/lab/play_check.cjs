@@ -132,11 +132,16 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
         if (cs.asleep) need(iq.awake === 0 && iq.crumbs_awake === 0, `not asleep in the last ${cs.quiet / 60} s: ${iq.awake} bodies, ${iq.crumbs_awake} crumbs awake`);
         need(!S.some(x => x.issues), 'the page complains: ' + S.map(x => x.issues).filter(Boolean)[0]);
       } else if (cs.expect === 'bench') {
-        const bn = await p.evaluate(() => ({ b0: window.__b0, phase: BENCH.phase, kind: BENCH.kind, steps: stepsDone - BENCH.f0, y: BENCH.kind === 'ball' ? benchBallY() : 0, rows: BENCH.rows.length, each5s: BENCH.rows.filter((r, i) => i % 5 === 0).map(r => +(r.ballY || 0).toFixed(1)), capped: debrisCapped }));
+        const bn = await p.evaluate(() => ({ b0: window.__b0, phase: BENCH.phase, kind: BENCH.kind, steps: stepsDone - BENCH.f0, y: BENCH.kind === 'ball' ? benchBallY() : 0, rows: BENCH.rows.length, each5s: BENCH.rows.filter((r, i) => i % 5 === 0).map(r => +(r.ballY || 0).toFixed(1)), capped: debrisCapped, bare: typeof ballBareMost === 'number' ? ballBareMost : -1 }));
         const T0 = S.length ? tot(S[0]) : 0, lostV = T0 - Math.min(...S.map(tot)), made = Math.max(...S.map(tot)) - T0;
-        Object.assign(res, { gpu: start.gpu, worker: start.worker, self_test: start.selfTest, started: bn.b0, phase_end: bn.phase, steps: bn.steps, total_m3: +T0.toFixed(2), lost_m3: +lostV.toFixed(2), made_m3: +made.toFixed(3), pieces: last.nb, crumbs: last.np, removed_over_limit: bn.capped, issues: last.issues || '', ball_down_m: cs.down ? +(bn.b0.at[1] - bn.y).toFixed(2) : undefined, ball_y_each_5s: cs.down ? bn.each5s : undefined, drawn_end_m3: +drawn(last).toFixed(2), exists_end_m3: +tot(last).toFixed(2) });
+        Object.assign(res, { gpu: start.gpu, worker: start.worker, self_test: start.selfTest, started: bn.b0, phase_end: bn.phase, steps: bn.steps, total_m3: +T0.toFixed(2), lost_m3: +lostV.toFixed(2), made_m3: +made.toFixed(3), pieces: last.nb, crumbs: last.np, removed_over_limit: bn.capped, issues: last.issues || '', ball_down_m: cs.down ? +(bn.b0.at[1] - bn.y).toFixed(2) : undefined, ball_y_each_5s: cs.down ? bn.each5s : undefined, ball_bore_on_nothing_longest_s: cs.down ? bn.bare / 4 : undefined, drawn_end_m3: +drawn(last).toFixed(2), exists_end_m3: +tot(last).toFixed(2) });
         need(start.gpu, 'no GPU world: ' + start.warn); need(bn.b0 && bn.b0.phase === 'collapse', 'the benchmark did not start: ' + JSON.stringify(bn.b0));
         need(bn.kind === (cfg.bench === 'ball' ? 'ball' : 'collapse'), 'the wrong benchmark: ' + bn.kind);
+        // (a heavy ball at rest over 1 m up lies on something, and its weight goes there: found bearing on nothing
+        // for 2 s on end it has hung, wedged by what the search does not see. 30 Nov: 10 s and more, to the end of
+        // the run, at 11.10 and 23.44 m down, the ball's corners beyond the sphere's radius; 0 s since. Asked four
+        // times a second, ball.js ballWeights)
+        if (cs.down) need(bn.bare >= 0 && bn.bare <= 8, `the ball at rest bore on nothing for ${bn.bare / 4} s (limit 2): hung`);
         // (K cuts two ground storeys with 72 blasts and makes about 50,000 pieces and crumbs: with the default limit of
         // 10,000 most are removed, and the page says so. That is the setting at work; for K only the start is checked)
         if (cs.down) need(lostV < 0.02 * T0 && made < 0.05, `volume: ${lostV.toFixed(2)} m3 lost, ${made.toFixed(3)} made, of ${T0.toFixed(0)}`); else need(bn.steps >= 85 && made < 0.05, `steps ${bn.steps}, made ${made.toFixed(3)} m3`);

@@ -348,7 +348,12 @@ fn near_any(lo: vec3f, hi: vec3f) -> bool { return near_bits(lo, hi, 1u); }
   // 36,882 particles awake, most under 0.1 m/s. On speed alone, a block sinking slowly into a sleeping heap went
   // through it: GPU test heapcreep, slab awake)
   let going = length(v) + length(w) * (length(lp) + length(h)) > P.wake_speed || (B(b, F_IL).w < 0.5 * P.sleep_time && B(b, F_FL).x < 0.125);   // (not one only woken: see wake)
-  if (dyn_awake(b)) { near_mark(H_LO_v(s), H_HI_v(s), select(1u, 3u, going)); }
+  // (and 4: one woken and not moved since, see wake: it wakes only the resting particles that touch it, p_prep.
+  // They hold it up, and asleep they bear nothing: woken on a sleeping heap with no bit at all, a 21.6 t block
+  // sank 4.35 cm into it before its centimetre of motion woke the heap; GPU test wokenheap, 1.9 mm now and before
+  // the mark of 30 Nov)
+  let fx = B(b, F_FL).x; let woken = fx > 0.125 && fx < 0.5;
+  if (dyn_awake(b)) { near_mark(H_LO_v(s), H_HI_v(s), 1u | select(0u, 2u, going) | select(0u, 4u, woken)); }
 }
 
 var<workgroup> wsum: array<u32, 256>;
@@ -996,6 +1001,7 @@ fn wake(i: u32) {
   // the resting crumbs in the 4 m cells under its box (prep_shapes). A big part lying still, woken once a second
   // by a small piece rocking against it, woke its whole heap each time: lab collapse, 30 Nov, 20,871 crumbs,
   // settled at 12.4 s; GPU test wokenstill, 280 of 300 crumbs awake for 28 frames, the block moved 0)
+  // (the crumbs that touch it are woken all the same, prep_shapes and p_prep: they hold it up)
   if (i != 0u && asleep(i)) { setB(i, F_FL, vec4f(0.25, B(i, F_P).xyz)); setB(i, F_RQ, B(i, F_Q)); let il = B(i, F_IL); setB(i, F_IL, vec4f(il.xyz, 0.0)); }
 }
 
@@ -2173,6 +2179,28 @@ fn pst(i: u32, v: u32) { atomicStore(&pint[i], v); }
 // part sits on, that is tens of metres, and one turning slowly 9 m off kept a heap awake: GPU test farwake, 393
 // of 400 awake at 8 s; benchmark, mixed, 14,581 of 14,608 at 40 s)
 fn near_awake(x: vec3f) -> bool { return near_bits(x - vec3f(0.5), x + vec3f(0.5), 2u); }
+// a shape of a body woken and not moved since (bit 4 of the coarse map) within reach of the particle at x: its box,
+// as p_gather finds a particle's shapes
+fn woken_touch(x: vec3f, r: f32) -> bool {
+  let e = vec3f(r + 0.02);
+  if (!near_bits(x - e, x + e, 4u)) { return false; }
+  for (var L = 0u; L < P.levels; L++) {
+    if (ld(C_LEVEL + L) == 0u) { continue; }
+    let cc = cellc(x, L);
+    for (var cz = cc.z - 1; cz <= cc.z + 1; cz++) { for (var cy = cc.y - 1; cy <= cc.y + 1; cy++) { for (var cx = cc.x - 1; cx <= cc.x + 1; cx++) {
+      let cell = vec3i(cx, cy, cz); let hc = chash(cell, L);
+      let s0 = ld(P.o_gstart + hc); let s1 = s0 + ld(P.o_gcount + hc);
+      for (var s = s0; s < s1; s++) {
+        let j = ld(P.o_sorted + s);
+        let wj = Hs(j, H_WP);
+        if (u32(wj.w) != L || any(cellc(wj.xyz, L) != cell)) { continue; }
+        if (any(x + e < Hs(j, H_LO).xyz) || any(x - e > Hs(j, H_HI).xyz)) { continue; }
+        let f = B(sbody(j), F_FL).x; if (f > 0.125 && f < 0.5) { return true; }
+      }
+    } } }
+  }
+  return false;
+}
 @compute @workgroup_size(64) fn p_prep(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x; if (i >= P.np1) { return; }
   let r1 = R(i, 1); var state = u32(r1.w); if (state == 0u || state >= 3u) { return; }
@@ -2183,7 +2211,7 @@ fn near_awake(x: vec3f) -> bool { return near_bits(x - vec3f(0.5), x + vec3f(0.5
     let c = P.blast[2u * b]; let d = x - c.xyz; let l = length(d);
     if (l < c.w) { hit = true; v += (d / max(l, 1e-3) + vec3f(0.0, 0.3, 0.0)) * P.blast[2u * b + 1u].x * (1.0 - l / c.w); }
   }
-  if (state == 2u && (hit || P.p_wake != 0u || near_awake(x) || (ld(P.o_wbox) != 0u && wbox_hit(x - vec3f(R(i, 0).w), x + vec3f(R(i, 0).w))))) { state = 1u; let r3 = R(i, 3); setR(i, 3, vec4f(r3.xyz, 0.0)); }
+  if (state == 2u && (hit || P.p_wake != 0u || near_awake(x) || woken_touch(x, R(i, 0).w) || (ld(P.o_wbox) != 0u && wbox_hit(x - vec3f(R(i, 0).w), x + vec3f(R(i, 0).w))))) { state = 1u; let r3 = R(i, 3); setR(i, 3, vec4f(r3.xyz, 0.0)); }
   if (state == 1u) { atomicAdd(&ints[12], 1u); setR(i, 1, vec4f(v, 1.0)); }
   atomicAdd(&ints[13], 1u);
   let hc = phc(pcellc(x));
@@ -5833,16 +5861,21 @@ function ballBearing(body, p, r) {
   // 0.41 r out, then rises at 45 degrees to the centre's height at 1.41 r - d. Sampled to 0.9 r as a sphere, the
   // ball lying in a hole 0.95 r wide touched nothing: lab qroofball, at rest on a rim for 8 s with no bearing found)
   const under = (d) => r * Math.min(1, 1.414 - d);
-  // (and beyond its radius, to the discs' corners: a sphere touches nothing out there, this body does. The page's
-  // ball benchmark, 30 Nov, two runs of three: the ball hung at y 32.7 and at y 20.33 with nothing under it within
-  // r + 1 m out to 1.0 r, bore on nothing and went no further, 11.10 and 23.44 m down: play_check benchball)
-  for (const d of [0, 0.3, 0.55, 0.75, 0.9, 1.0, 1.15, 1.3]) for (let k = 0; k < (d ? 12 : 1); k++) {
+  const ring = (d) => { for (let k = 0; k < (d ? 12 : 1); k++) {
     const a = k * Math.PI / 6, x = p[0] + d * r * Math.cos(a), z = p[2] + d * r * Math.sin(a);
     const ts = E.raycast(x, p[1], z, 0, -1, 0, r + 1), st = ts >= 0 ? p[1] - ts : -1e9;
     const hit = rayDebris([x, p[1], z], [0, -1, 0], r + 1, body), dt = hit ? p[1] - hit.t : -1e9;
     if (Math.max(st, dt) < -1e8) continue;
     pts.push({ x, z, gap: (p[1] - under(d)) - Math.max(st, dt), st, dt, slot: hit ? hit.slot : 0 });
-  }
+  } };
+  for (const d of [0, 0.3, 0.55, 0.75, 0.9, 1.0]) ring(d);
+  // (and beyond its radius, to the discs' corners, when there is nothing under the sphere: a sphere touches nothing
+  // out there, this body does. The page's ball benchmark, 30 Nov, two runs of three: the ball hung at y 32.7 and
+  // at y 20.33 with nothing under it within r + 1 m out to 1.0 r, bore on nothing and went no further, 11.10 and
+  // 23.44 m down: play_check benchball. Only then: sampled out there always, lab qroofball went 20.79 m down for
+  // 26.05, bearing on the structure at one point for seconds (not traced; a floor's rim it is passing would come out
+  // nearest there and take the weight from what the ball lies on).)
+  if (!pts.length) for (const d of [1.15, 1.3]) ring(d);
   if (!pts.length) return { onS, onP, why: `nothing under it within ${(r + 1).toFixed(1)} m out to 1.3 r` };
   // (the nearest thing under it, up to 1.5 m off this profile: a ball at rest lies on something, and the discs'
   // corners reach 0.16 r further than the profile, 0.4 m for the 5 m ball. With a limit of 0.3 m the ball wedged
@@ -5868,6 +5901,7 @@ function placeBall(x, z, r) {
 // fragments go as they would, at once, not a second later with the next rest loads. Balls over 10 t only: the
 // game's ball, 514 kg, bears 5 kN, which everything carries.
 let ballWeightNext = 0;
+let ballBare = 0, ballBareMost = 0;
 function ballWeights() {
   if (window.__dbg && !(window.__bw = (window.__bw || 0) + 1 & 63)) console.warn(`ballWeights: gpu ${!!gpu} bodies ${!!lastBodies} vel ${!!lastVel} clock ${clock().toFixed(0)} next ${ballWeightNext.toFixed(0)}`);
   if (!gpu || !lastBodies || !lastVel || clock() < ballWeightNext) return;
@@ -5879,6 +5913,8 @@ function ballWeights() {
     const pos = [lastBodies[o], lastBodies[o + 1], lastBodies[o + 2]]; if (!(pos[1] - b.ballR > 1)) continue;
     const bear = ballBearing(i, pos, b.ballR), n = bear.onS.length + bear.onP.length;
     if (window.__dbg) console.warn(`ballWeights: ball ${i} y ${pos[1].toFixed(2)} onS ${bear.onS.length} onP ${bear.onP.length} ${bear.why || ''}`);
+    // (how long a heavy ball at rest has borne on nothing, in asks, four a second: play_check benchball)
+    if (n) ballBare = 0; else if (++ballBare > ballBareMost) ballBareMost = ballBare;
     if (bear.onP.length) { bearOnPieces(bear.onP.map(q => ({ ...q, f: b.mass * 9.81 / n, rBall: b.ballR }))); pump(); }
   }
 }

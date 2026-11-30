@@ -205,7 +205,12 @@ fn near_any(lo: vec3f, hi: vec3f) -> bool { return near_bits(lo, hi, 1u); }
   // 36,882 particles awake, most under 0.1 m/s. On speed alone, a block sinking slowly into a sleeping heap went
   // through it: GPU test heapcreep, slab awake)
   let going = length(v) + length(w) * (length(lp) + length(h)) > P.wake_speed || (B(b, F_IL).w < 0.5 * P.sleep_time && B(b, F_FL).x < 0.125);   // (not one only woken: see wake)
-  if (dyn_awake(b)) { near_mark(H_LO_v(s), H_HI_v(s), select(1u, 3u, going)); }
+  // (and 4: one woken and not moved since, see wake: it wakes only the resting particles that touch it, p_prep.
+  // They hold it up, and asleep they bear nothing: woken on a sleeping heap with no bit at all, a 21.6 t block
+  // sank 4.35 cm into it before its centimetre of motion woke the heap; GPU test wokenheap, 1.9 mm now and before
+  // the mark of 30 Nov)
+  let fx = B(b, F_FL).x; let woken = fx > 0.125 && fx < 0.5;
+  if (dyn_awake(b)) { near_mark(H_LO_v(s), H_HI_v(s), 1u | select(0u, 2u, going) | select(0u, 4u, woken)); }
 }
 
 var<workgroup> wsum: array<u32, 256>;
@@ -853,6 +858,7 @@ fn wake(i: u32) {
   // the resting crumbs in the 4 m cells under its box (prep_shapes). A big part lying still, woken once a second
   // by a small piece rocking against it, woke its whole heap each time: lab collapse, 30 Nov, 20,871 crumbs,
   // settled at 12.4 s; GPU test wokenstill, 280 of 300 crumbs awake for 28 frames, the block moved 0)
+  // (the crumbs that touch it are woken all the same, prep_shapes and p_prep: they hold it up)
   if (i != 0u && asleep(i)) { setB(i, F_FL, vec4f(0.25, B(i, F_P).xyz)); setB(i, F_RQ, B(i, F_Q)); let il = B(i, F_IL); setB(i, F_IL, vec4f(il.xyz, 0.0)); }
 }
 
@@ -2030,6 +2036,28 @@ fn pst(i: u32, v: u32) { atomicStore(&pint[i], v); }
 // part sits on, that is tens of metres, and one turning slowly 9 m off kept a heap awake: GPU test farwake, 393
 // of 400 awake at 8 s; benchmark, mixed, 14,581 of 14,608 at 40 s)
 fn near_awake(x: vec3f) -> bool { return near_bits(x - vec3f(0.5), x + vec3f(0.5), 2u); }
+// a shape of a body woken and not moved since (bit 4 of the coarse map) within reach of the particle at x: its box,
+// as p_gather finds a particle's shapes
+fn woken_touch(x: vec3f, r: f32) -> bool {
+  let e = vec3f(r + 0.02);
+  if (!near_bits(x - e, x + e, 4u)) { return false; }
+  for (var L = 0u; L < P.levels; L++) {
+    if (ld(C_LEVEL + L) == 0u) { continue; }
+    let cc = cellc(x, L);
+    for (var cz = cc.z - 1; cz <= cc.z + 1; cz++) { for (var cy = cc.y - 1; cy <= cc.y + 1; cy++) { for (var cx = cc.x - 1; cx <= cc.x + 1; cx++) {
+      let cell = vec3i(cx, cy, cz); let hc = chash(cell, L);
+      let s0 = ld(P.o_gstart + hc); let s1 = s0 + ld(P.o_gcount + hc);
+      for (var s = s0; s < s1; s++) {
+        let j = ld(P.o_sorted + s);
+        let wj = Hs(j, H_WP);
+        if (u32(wj.w) != L || any(cellc(wj.xyz, L) != cell)) { continue; }
+        if (any(x + e < Hs(j, H_LO).xyz) || any(x - e > Hs(j, H_HI).xyz)) { continue; }
+        let f = B(sbody(j), F_FL).x; if (f > 0.125 && f < 0.5) { return true; }
+      }
+    } } }
+  }
+  return false;
+}
 @compute @workgroup_size(64) fn p_prep(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x; if (i >= P.np1) { return; }
   let r1 = R(i, 1); var state = u32(r1.w); if (state == 0u || state >= 3u) { return; }
@@ -2040,7 +2068,7 @@ fn near_awake(x: vec3f) -> bool { return near_bits(x - vec3f(0.5), x + vec3f(0.5
     let c = P.blast[2u * b]; let d = x - c.xyz; let l = length(d);
     if (l < c.w) { hit = true; v += (d / max(l, 1e-3) + vec3f(0.0, 0.3, 0.0)) * P.blast[2u * b + 1u].x * (1.0 - l / c.w); }
   }
-  if (state == 2u && (hit || P.p_wake != 0u || near_awake(x) || (ld(P.o_wbox) != 0u && wbox_hit(x - vec3f(R(i, 0).w), x + vec3f(R(i, 0).w))))) { state = 1u; let r3 = R(i, 3); setR(i, 3, vec4f(r3.xyz, 0.0)); }
+  if (state == 2u && (hit || P.p_wake != 0u || near_awake(x) || woken_touch(x, R(i, 0).w) || (ld(P.o_wbox) != 0u && wbox_hit(x - vec3f(R(i, 0).w), x + vec3f(R(i, 0).w))))) { state = 1u; let r3 = R(i, 3); setR(i, 3, vec4f(r3.xyz, 0.0)); }
   if (state == 1u) { atomicAdd(&ints[12], 1u); setR(i, 1, vec4f(v, 1.0)); }
   atomicAdd(&ints[13], 1u);
   let hc = phc(pcellc(x));
