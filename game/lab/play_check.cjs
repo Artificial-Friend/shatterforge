@@ -18,10 +18,10 @@
 // fixes is in docs/LAB.md, "The player's page".
 const { chromium } = require(process.env.PW || 'playwright'); const fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '..', '..'), out = path.join(root, 'lab-results');
-// A hole does not show before its debris (limit 0 frames since 30 Nov: KI-6; it was 2 x (read-back lag + 1), and
-// measured 2 frames at 60 Hz and 5 at 144 Hz, 52.85 m3 once). The page holds a chunk's mesh for the debris of the
-// later of two changes to it, draw.js CHUNK_HOLD; until then the first change's debris is drawn over the place it
-// left, and that, more drawn than exists, may last 2 x (read-back lag + 1) frames.
+// What exists is drawn, in every frame: a hole does not show before its debris, nor debris over the place it has
+// not left yet. Limit 0 frames either way since 30 Nov (KI-6). It was 2 x (read-back lag + 1) frames for a hole
+// before its debris, measured 2 frames at 60 Hz and 5 at 144 Hz, 52.85 m3 once: the building's mesh waited for the
+// read-back that showed the debris. Debris is now drawn from the frame it is made in (draw.js bornDebris).
 const holeFrames = (cfg) => 2 * (cfg.readLag + 1);
 const LOW = { phys: 'low', gfx: 'low', debris: 1500, crumbs: 64, rubble: 16, substeps: 6, colors: 10, gShadows: 0, gMap: 0, gPx: 1 };
 const acts = (k) => [{ f: Math.round(300 * k), code: 'setRadius(0.7); doBlast();' }, { f: Math.round(420 * k), code: 'setRadius(1.2); doBlast();' }, { f: Math.round(560 * k), code: "setRadius('ball'); fireBall();" }];
@@ -42,7 +42,7 @@ const CASES = {
   benchk: { cfg: { script: [], stopAt: 90, every: 30, bench: '1' }, expect: 'bench' },
   // a building cut, then left alone (30 Nov; docs/KNOWN_ISSUES.md KI-1, KI-2): six ground columns of the market
   // hall shot out with the engineer's view on, 70 s. Limits, written with the case:
-  //   - a chunk's mesh never waits longer than 2 x (read-back lag + 1) frames, awake or asleep;
+  //   - a chunk's mesh never waits, awake or asleep (on the build of 25 Nov the view stood still while the world slept);
   //   - in the last 10 s the structure is not moving and not wearing, and the page does nothing for it: no view
   //     written, no chunk meshed, and no structure job but the one a second that carries the rubble's weight;
   //   - nothing lying still changes: no shape, no drawn size, no move over 2 mm in a frame, in those 10 s.
@@ -101,7 +101,7 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
         need(start.selfTest && start.selfTest.ok, 'the GPU self-check failed: ' + JSON.stringify(start.selfTest));
         need(worst < 0.05, `volume changed by ${worst.toFixed(3)} m3`);
         need(before.stat - last.stat > 1, `only ${(before.stat - last.stat).toFixed(2)} m3 left the structure`);
-        need(Math.abs(drawn(last) - tot(last)) < 0.02, `drawn ${drawn(last).toFixed(2)} m3 of ${tot(last).toFixed(2)}`); need(end.deficit && end.deficit.longest === 0, `less drawn than exists for ${end.deficit ? end.deficit.longest : '?'} frames running, ${end.deficit ? (-end.deficit.worst).toFixed(2) : '?'} m3 at the worst (at frame ${end.deficit ? end.deficit.at : '?'}; limit 0: KI-6)`); need(end.surplus && end.surplus.longest <= holeFrames(cfg), `more drawn than exists for ${end.surplus ? end.surplus.longest : '?'} frames running (limit ${holeFrames(cfg)})`);
+        need(Math.abs(drawn(last) - tot(last)) < 0.02, `drawn ${drawn(last).toFixed(2)} m3 of ${tot(last).toFixed(2)}`); need(end.deficit && end.deficit.longest === 0, `less drawn than exists for ${end.deficit ? end.deficit.longest : '?'} frames running, ${end.deficit ? (-end.deficit.worst).toFixed(2) : '?'} m3 at the worst (at frame ${end.deficit ? end.deficit.at : '?'}; limit 0: KI-6)`); need(end.surplus && end.surplus.longest === 0, `more drawn than exists for ${end.surplus ? end.surplus.longest : '?'} frames running, ${end.surplus ? end.surplus.worst.toFixed(2) : '?'} m3 at the worst (limit 0)`);
         need(last.capped + last.pFar + last.bFar + last.pCrushed + last.dust + last.lost === 0, 'debris removed: ' + JSON.stringify(res.removed));
         need(last.balls === 1 && ballMoved > 5, `the ball: ${last.balls} live, moved ${ballMoved.toFixed(1)} m`); need(last.punch[0] > 0 && mid.stat - last.stat > 0.05, `the ball broke ${(mid.stat - last.stat).toFixed(2)} m3 (look-ahead ${last.punch})`);
         // (the Quarter has 223 pieces of furniture. Before the fix all of them counted, from the first frame. Those
@@ -120,7 +120,7 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
           whole_run: { view_writes: qe[6], view_floats: qe[7], chunks_meshed: qe[8], structure_jobs: qe[12], engine_ms: qe[14], page_js_ms: qe[25], shapes_changed: qe[17], drawn_changed: qe[18], resting_bodies: qe[15], resting_crumbs: qe[16] }, examples: tk.dance.ex.slice(0, 4), issues: last.issues || '' });
         const iq = res.in_quiet;
         need(start.gpu, 'no GPU world: ' + start.warn);
-        need(wait <= holeFrames(cfg), `a chunk's mesh waited ${wait} frames (limit ${holeFrames(cfg)})`);
+        need(wait === 0, `a chunk's mesh waited ${wait} frames (limit 0: nothing waits since 30 Nov)`);
         need(iq.moving_frames === 0 && iq.wearing === 0, `the structure is not at rest in the last ${cs.quiet / 60} s: moving in ${iq.moving_frames} frames, ${iq.wearing} joints wearing (busy until ${res.structure_busy_until_s} s)`);
         need(iq.view_writes === 0 && iq.chunks_meshed === 0, `at rest the page still works for the structure: ${iq.view_writes} views written, ${iq.chunks_meshed} chunks meshed in the last ${cs.quiet / 60} s`);
         need(iq.structure_jobs <= cs.quiet / 60 + 1, `${iq.structure_jobs} structure jobs in the last ${cs.quiet / 60} s (one a second carries the rubble's weight)`);

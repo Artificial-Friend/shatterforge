@@ -96,8 +96,75 @@ function perfAdd(name, d) { perf[name] = perf[name] == null ? d : perf[name] * 0
 // building's shape and the engineer's view waited for ever: the view of a building still working stood still,
 // 24 chunks waiting after 100 frames in play_check bend.)
 function flushChunks() { if (!pendingChunks.length) return; const due = new Set(pendingChunks.map(e => e.k)); pendingChunks = []; for (const k of due) chunkMesh(k); }
+// ---- debris is drawn from the frame it is made in
+// A hole in the building and the debris that came out of it are drawn in the same frame. The page's copy of the
+// bricks changes when the engine answers; the debris is on the GPU from then, but a read-back that shows it comes a
+// frame or more later. Until 30 Nov the building's mesh waited for that read-back, chunk by chunk, and a chunk meshed
+// for one change showed every later change to it too: a part cut free one answer later was in neither picture
+// for 1 to 5 frames (play_check hz144, 24 Nov: 52.85 m3 once). Now every piece and crumb made from the standing
+// structure is put into the read-backs that were issued before it existed, at the place it was made, and the mesh
+// changes at once. (Pieces cut from a moving body are placed by the GPU from their parent's pose and replace its
+// shapes in one read-back: they need none of this.)
+let newborn = [];   // { need: the first read-back that has them itself, shapes: [{ slot, gen, pose[10], mat, col, hull }], parts: [{ i, gen, rec[12] }] }
+function bornDebris(idxs, parts, pent) {
+  if (!gpu) return;
+  const nb = { need: readSeq + 1, shapes: [], parts: [] };
+  for (const idx of idxs) {
+    const gb = idx ? gpu.bodies[idx - 1] : null; if (!gb || gb.dead || !gb.p || !gb.q) continue;
+    for (const slot of gpu.bodyShapes.get(idx) || []) {
+      const sh = gpu.shapes[slot - 1]; if (!sh || sh.dead) continue;
+      const wp = vadd(gb.p, qrot(gb.q, sh.lp || [0, 0, 0])), wq = qmul(gb.q, sh.lq || [0, 0, 0, 1]);
+      nb.shapes.push({ slot, gen: gpu.shapeGen ? gpu.shapeGen[slot - 1] || 0 : 0, pose: [...wp, ...wq, ...sh.h], mat: sh.mat, col: sh.col ?? sh.mat, hull: sh.hull || 0 });
+    }
+  }
+  parts.forEach((i, k) => { if (i < 0 || !pInfo[i] || pent[k].e.wait) return; const e = pent[k].e, q = e.q || [0, 0, 0, 1]; nb.parts.push({ i, gen: pInfo[i].gen, rec: [...e.p, ...e.v, ...q, 1, e.r] }); });
+  if (!nb.shapes.length && !nb.parts.length) return;
+  newborn.push(nb);
+  // (and into the read-back being drawn now)
+  if (snapCur) { augmentRead(snapCur, snapCur.parts, readLatest); adoptRead(snapCur); drawnFinal = null; }
+}
+// a read-back issued as number `seq`, given what was made after it
+function augmentRead(r, pr, seq) {
+  if (!newborn.length || !r) return;
+  const have = new Set(); for (let k = 0; k < r.slots.length; k++) have.add(r.gens[k] * 1048576 + r.slots[k]);
+  const add = [], padd = [];
+  for (const nb of newborn) {
+    if (nb.need <= seq) continue;
+    for (const s of nb.shapes) { const sh = gpu.shapes[s.slot - 1]; if (!sh || sh.dead || (gpu.shapeGen ? gpu.shapeGen[s.slot - 1] || 0 : 0) !== s.gen || have.has(s.gen * 1048576 + s.slot)) continue; have.add(s.gen * 1048576 + s.slot); add.push(s); }
+    for (const q of nb.parts) { const inf = pInfo[q.i]; if (inf && !inf.dead && inf.gen === q.gen) padd.push(q); }
+  }
+  if (add.length) {
+    const n0 = r.slots.length, n = n0 + add.length;
+    const grow = (A, per) => { const B = new A.constructor(n * per); B.set(A); return B; };
+    r.pose = grow(r.pose, 10); r.mats = grow(r.mats, 1); r.cols = grow(r.cols, 1); r.hulls = grow(r.hulls, 1); r.balls = grow(r.balls, 1); r.slots = grow(r.slots, 1); r.gens = grow(r.gens, 1);
+    add.forEach((s, k) => { const o = n0 + k; r.pose.set(s.pose, o * 10); r.mats[o] = s.mat; r.cols[o] = s.col; r.hulls[o] = s.hull; r.slots[o] = s.slot; r.gens[o] = s.gen; });
+  }
+  if (padd.length && pr) {
+    const top = padd.reduce((m, q) => Math.max(m, q.i + 1), pr.n || 0);
+    if (!pr.data || pr.data.length < top * 12) { const d = new Float32Array(top * 12); if (pr.data) d.set(pr.data.subarray(0, Math.min(pr.data.length, d.length))); pr.data = d; }
+    // (only where the read-back has nothing, or a particle of an earlier generation that has since gone)
+    for (const q of padd) { if ((pr.gensAt ? pr.gensAt[q.i] : 0) === q.gen && pr.data[q.i * 12 + 10] !== 0) continue; pr.data.set(q.rec, q.i * 12); if (pr.gensAt) pr.gensAt[q.i] = q.gen; }
+    pr.n = Math.max(pr.n || 0, top);
+  }
+}
+// the lists a read-back is drawn from, made again after it was added to
+function adoptRead(r) {
+  r.index = new Map(); for (let k = 0; k < r.slots.length; k++) r.index.set(r.gens[k] * 1048576 + r.slots[k], k);
+  const pr = r.parts;
+  if (pr && pr.data) {
+    const d = pr.data, list = [];
+    for (let i = 0; i < pr.n; i++) { const st = d[i * 12 + 10], inf = pInfo[i]; if (!inf || inf.dead || st === 0 || st === 4 || st === 3 || (pr.gensAt && inf.gen !== pr.gensAt[i])) continue; list.push(i); }
+    pr.list = list; pr.gens = list.map(i => pInfo[i].gen); pr.index = new Map(); list.forEach((i, k) => pr.index.set(pInfo[i].gen * 1048576 + i, k));
+  }
+  drawTargets(r);
+  const n = Math.min(MAXD, r.pose.length / 10), nb = Math.min(MAXD, r.nBox);
+  for (let k = 0; k < n; k++) { const t = r.tgt[k]; if (t === -2) continue; (t < 0 ? dMesh : hullMesh(t)).setColorAt(r.tidx[k], debrisColour(r.cols[k], r.slots[k])); }
+  const np = pr && pr.list ? Math.min(MAXD - nb, pr.list.length) : 0;
+  for (let k = 0; k < np; k++) dMesh.setColorAt(nb + k, debrisColour(pInfo[pr.list[k]].col, 7919 * pr.list[k] + 1));
+  if (dMesh.instanceColor) { dMesh.instanceColor.updateRange.count = (nb + np) * 3; dMesh.instanceColor.needsUpdate = true; }
+  for (const [h, c] of r.hullCount) { const m = hullMesh(h); m.instanceColor.updateRange.count = c * 3; m.instanceColor.needsUpdate = true; }
+}
 const MAX_READS = 3;
-const CHUNK_HOLD = 3;
 let lastReadReal = -1, drawnFinal = null;
 function pullDebris() {
   if (!gpu || !diag.readback || reading >= MAX_READS) return;
@@ -131,20 +198,11 @@ function pullDebris() {
     if (seq < readLatest) return;
     readLatest = seq; readsDone++; stepsAtRead = Math.max(stepsAtRead, issuedAt);
     const t0 = performance.now();
-    // the building's mesh changes in the frame the debris that replaces it first shows: with the first
-    // read-back issued after that debris was made
-    // (a chunk changed twice, by two answers of the engine one after the other, waits for the later one's debris:
-    // meshed for the first, it showed the second change too, a part cut free whose body was still a read-back
-    // away and so in neither picture for 2 frames, 5 at 144 Hz, 52.85 m3 once: play_check hz144, 24 Nov. Until then
-    // the first change's debris is drawn over the place it left. At most `CHUNK_HOLD` read-backs past its first
-    // need: a chunk that changes every frame of a collapse is not held through it.)
-    if (pendingChunks.length) {
-      const first = new Map(), latest = new Map();
-      for (const e of pendingChunks) { if (!first.has(e.k) || e.need < first.get(e.k)) first.set(e.k, e.need); if (!latest.has(e.k) || e.need > latest.get(e.k)) latest.set(e.k, e.need); }
-      const due = new Set();
-      for (const [k, n1] of first) if (latest.get(k) <= seq || seq >= n1 + CHUNK_HOLD) due.add(k);
-      if (due.size) { pendingChunks = pendingChunks.filter(e => !due.has(e.k)); for (const k of due) chunkMesh(k); }
-    }
+    // debris made after this read-back was issued is not in it: it is put in, where it was made (bornDebris)
+    if (pr) pr.gensAt = pgen;   // (the particles' generations when it was issued: a slot's data is that particle's)
+    augmentRead(r, pr, seq);
+    newborn = newborn.filter(nb => nb.need > seq);
+    if (pendingChunks.length) flushChunks();
     r.t = clock();
     // shapes are matched between read-backs by slot and generation (a reused slot holds another body)
     r.index = new Map(); for (let k = 0; k < r.slots.length; k++) r.index.set(r.gens[k] * 1048576 + r.slots[k], k);

@@ -284,12 +284,15 @@ function addPieces(list, xf, vel, cool) {
     if (window.__labMass) window.__labMass(idx, b.id);   // (the lab: a piece weighs on the GPU what it weighs in the engine)
     armPlan(idx, b.id);
   });
+  // (what was made from the standing structure is drawn from this frame on: draw.js bornDebris)
+  if (!xf) bornDebris(idxs, parts, pent);
   // (vel was called for the bodies kept, in order, then for the particles)
   return { idxs, list, parts };
 }
 function remeshDirty() {
   const dirty = []; for (let k = E.dirty_lo(); k <= E.dirty_hi(); k++) dirty.push(k);
-  if (gpu) { for (const k of dirty) pendingChunks.push({ k, need: readSeq + 1 }); } else dirty.forEach(chunkMesh);
+  // (at once: the debris of the change is drawn from this frame on, draw.js bornDebris)
+  dirty.forEach(chunkMesh);
 }
 let lastBlast = '', structPending = false, structRounds = 0, failedJoints = 0, breaks = 0, structRatio = 0;
 // the dynamic structure (docs/DYNAMIC.md): still moving after its last step (another is due), its fastest cell

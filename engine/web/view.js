@@ -20,17 +20,10 @@ function showView(v) {
   if (!E.view_in || (v[0] === 0 && v[1] === 0)) return;   // (nothing changed in the step)
   const p = E.view_in(v.length); new Float32Array(E.memory.buffer, p, v.length).set(v);
   drawView();
-  // (drawn at once: remeshDirty waits for the read-back that shows the debris of a change, and a building at rest
-  // has none coming)
-  // (without the view a lot is written because it moved, and what moved may be about to leave as bodies: its chunks
-  // wait for the read-back that shows those, as every change's do. Drawn at once, the lab's ball had 26 frames
-  // with less drawn than exists, 13 Nov.)
-  // (with the view on as well, since 19 Nov: drawn at once, the bricks that had just left as bodies were gone from
-  // the building a frame or two before their debris showed: lab collapse --twice-view, 150 frames, 6 frames with
-  // 0.07 to 0.32 m3 less drawn than exists in the run with the view on, none in the run without. A world at rest
-  // has no read-back coming: pullDebris draws what waits then.)
-  const later = !!gpu;
-  for (let i = 0, n = E.view_chunk_count(); i < n; i++) { if (later) pendingChunks.push({ k: E.view_chunk(i), need: readSeq + 1 }); else chunkMesh(E.view_chunk(i)); }
+  // (drawn at once. Until 30 Nov the chunks waited for the read-back that shows the debris of a change, as every
+  // change's did: 13 and 19 Nov, frames with less drawn than exists. What leaves the structure is now drawn from the
+  // frame it is made in, draw.js bornDebris, and nothing waits.)
+  for (let i = 0, n = E.view_chunk_count(); i < n; i++) chunkMesh(E.view_chunk(i));
 }
 let viewShown = false;
 function applyView() {
