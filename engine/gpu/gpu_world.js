@@ -204,7 +204,7 @@ fn near_any(lo: vec3f, hi: vec3f) -> bool { return near_bits(lo, hi, 1u); }
   // body woke them, one only chattering in place too, and a settled pile never slept: lab mixed at 10 s, 36,879 of
   // 36,882 particles awake, most under 0.1 m/s. On speed alone, a block sinking slowly into a sleeping heap went
   // through it: GPU test heapcreep, slab awake)
-  let going = length(v) + length(w) * (length(lp) + length(h)) > P.wake_speed || B(b, F_IL).w < 0.5 * P.sleep_time;
+  let going = length(v) + length(w) * (length(lp) + length(h)) > P.wake_speed || (B(b, F_IL).w < 0.5 * P.sleep_time && B(b, F_FL).x < 0.125);   // (not one only woken: see wake)
   if (dyn_awake(b)) { near_mark(H_LO_v(s), H_HI_v(s), select(1u, 3u, going)); }
 }
 
@@ -848,7 +848,12 @@ fn wake(i: u32) {
   // blast's wake-all, spares fell from there for the rest of the run, and the world never came to rest; lab
   // collapse, 200 frames: 38 of 234 awake bodies)
   if (B(i, F_P).y < -500.0) { return; }
-  if (i != 0u && asleep(i)) { setB(i, F_FL, vec4f(0.0, B(i, F_P).xyz)); setB(i, F_RQ, B(i, F_Q)); let il = B(i, F_IL); setB(i, F_IL, vec4f(il.xyz, 0.0)); }
+  // (F_FL.x: 1 asleep, 0 awake, 0.25 woken and not moved since. A woken body's rest timer starts at 0 like that of
+  // one that has just moved 1 cm, and a timer under a quarter second marks a body as going somewhere, which wakes
+  // the resting crumbs in the 4 m cells under its box (prep_shapes). A big part lying still, woken once a second
+  // by a small piece rocking against it, woke its whole heap each time: lab collapse, 30 Nov, 20,871 crumbs,
+  // settled at 12.4 s; GPU test wokenstill, 280 of 300 crumbs awake for 28 frames, the block moved 0)
+  if (i != 0u && asleep(i)) { setB(i, F_FL, vec4f(0.25, B(i, F_P).xyz)); setB(i, F_RQ, B(i, F_Q)); let il = B(i, F_IL); setB(i, F_IL, vec4f(il.xyz, 0.0)); }
 }
 
 // New bodies cut from a body that moves on the GPU: JS made them where the parent was in an older read-back
@@ -1857,7 +1862,8 @@ fn plan4(i: u32, k: u32) -> vec4f { return vec4f(planf(i, k), planf(i, k + 1u), 
   let near = distance(np, fl.yzw) < P.sleep_dist && 2.0 * length(dq.xyz) < P.sleep_rot;
   let slowish = dot(v4.xyz, v4.xyz) < 100.0 * P.sleep_lin * P.sleep_lin && dot(w, w) < 100.0 * P.sleep_ang * P.sleep_ang;
   var t = 0.0;
-  if (near && slowish) { t = il.w + P.dt; } else { setB(i, F_FL, vec4f(fl.x, np)); setB(i, F_RQ, q); }
+  // (a restart of the timer is a move: it is no longer "woken and not moved since", see wake)
+  if (near && slowish) { t = il.w + P.dt; } else { setB(i, F_FL, vec4f(select(fl.x, 0.0, fl.x < 0.5), np)); setB(i, F_RQ, q); }
   setB(i, F_IL, vec4f(il.xyz, t));
 }
 // The velocity bound. Contacts here lose energy (restitution at most 0.5), so what a step can add to a body's
