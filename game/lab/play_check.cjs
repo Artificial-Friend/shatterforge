@@ -40,13 +40,24 @@ const CASES = {
   benchball: { cfg: { script: [], stopAt: +(process.env.SF_STOP || 1500), every: 30, bench: 'ball' }, expect: 'bench', down: 30 },
   // K, the collapse: that it starts (90 steps)
   benchk: { cfg: { script: [], stopAt: 90, every: 30, bench: '1' }, expect: 'bench' },
+  // a building cut, then left alone (30 Nov; docs/KNOWN_ISSUES.md KI-1, KI-2): six ground columns of the market
+  // hall shot out with the engineer's view on, 70 s. Limits, written with the case:
+  //   - a chunk's mesh never waits longer than 2 x (read-back lag + 1) frames, awake or asleep;
+  //   - in the last 10 s the structure is not moving and not wearing, and the page does nothing for it: no view
+  //     written, no chunk meshed, and no structure job but the one a second that carries the rubble's weight;
+  //   - nothing lying still changes: no shape, no drawn size, no move over 2 mm in a frame, in those 10 s.
+  bend: { cfg: { script: [{ f: 30, code: "{ const el = $('s-view'); el.value = 1; el.dispatchEvent(new Event('input')); }" }, { f: 120, code: "for (const c of [[-9, -8.5], [-9, -2.5], [-9, 3.5], [-6, -11.625], [-3, -11.625], [-3, -8.5]]) for (const y of [0.9, 2.2]) jobs.blast.push({ op: 'blast', x: c[0], y, z: c[1], r: 0.9, ctx: { d: [0, 0, 1], t0: performance.now() } }); pump();" }], stopAt: 4200, every: 60, track: 1 }, expect: 'track', quiet: 600 },
+  // what the player does, then watching (KI-3, "debris dancing, constantly changing its form"): two blasts at what
+  // he looks at, the ball three times, 25 s in all. In the last 10 s everything is asleep and nothing lying still
+  // changes (as above).
+  still: { cfg: { script: [{ f: 120, code: 'setRadius(1.2); doBlast();' }, { f: 200, code: 'setRadius(1.2); doBlast();' }, { f: 300, code: "setRadius('ball'); fireBall();" }, { f: 420, code: 'fireBall();' }, { f: 540, code: 'fireBall();' }], stopAt: 1500, every: 60, track: 1 }, expect: 'track', quiet: 600, asleep: true },
   lost: { cfg: { script: [{ f: 200, code: 'dev.destroy();' }, { f: 230, code: 'setRadius(1.2); doBlast();' }], stopAt: 300 }, expect: 'said', key: 'lost' },
 };
 const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', 'nogpu'];
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const html = path.join(out, 'play_page.html');
-  fs.writeFileSync(html, '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">' + fs.readFileSync(path.join(root, 'dist/tower.html'), 'utf8') + '</body></html>');
+  fs.writeFileSync(html, '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0">' + fs.readFileSync(process.env.SF_HTML || path.join(root, 'dist/tower.html'), 'utf8') + '</body></html>');
   let threeJs; try { threeJs = fs.readFileSync(require.resolve('three/build/three.min.js'), 'utf8'); } catch (e) { threeJs = fs.readFileSync(path.join(process.env.SF_NODE_MODULES || '', 'three/build/three.min.js'), 'utf8'); }
   let failed = false;
   for (const name of names) {
@@ -95,6 +106,25 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
         need(before.dLive <= 55, `${before.dLive} pieces counted as debris before anything was done (a quarter of the furniture: 55)`);
         need(!last.issues, 'the page complains: ' + last.issues + ' · ' + end.alert.slice(0, 200));
         if (cs.budget) need(start.debrisMax === cs.budget, `budget ${start.debrisMax}`);
+      } else if (cs.expect === 'track') {
+        const tk = await p.evaluate(() => ({ trk: __H.trk, dance: __H.dance, cnt: __H.cnt }));
+        const T = tk.trk, N = T.length, q0 = T[N - 1 - cs.quiet], qe = T[N - 1], d = (i) => qe[i] - q0[i], Q = T.slice(N - cs.quiet);
+        // (the longest a chunk waited: frames in a row with any waiting)
+        let wait = 0, run = 0; for (const x of T) { run = x[26] > 0 ? run + 1 : 0; if (run > wait) wait = run; }
+        const busyUntil = (() => { for (let k = N - 1; k >= 0; k--) if (T[k][1] || T[k][22] > 0) return T[k][0]; return 0; })();
+        Object.assign(res, { gpu: start.gpu, worker: start.worker, frames: N, quiet_frames: cs.quiet, chunk_waited_frames: wait, structure_busy_until_s: +(busyUntil / 60).toFixed(1),
+          in_quiet: { moving_frames: Q.filter(x => x[1]).length, wearing: qe[22], view_writes: d(6), chunks_meshed: d(8), structure_jobs: d(12), engine_ms: d(14), page_js_ms: d(25), awake: Math.max(...Q.map(x => x[3])), crumbs_awake: Math.max(...Q.map(x => x[4])), shapes_changed: d(17), drawn_changed: d(18), moved: d(19), crumbs_moved: d(20), crumbs_turned: d(21) },
+          whole_run: { view_writes: qe[6], view_floats: qe[7], chunks_meshed: qe[8], structure_jobs: qe[12], engine_ms: qe[14], page_js_ms: qe[25], shapes_changed: qe[17], drawn_changed: qe[18], resting_bodies: qe[15], resting_crumbs: qe[16] }, examples: tk.dance.ex.slice(0, 4), issues: last.issues || '' });
+        const iq = res.in_quiet;
+        need(start.gpu, 'no GPU world: ' + start.warn);
+        need(wait <= holeFrames(cfg), `a chunk's mesh waited ${wait} frames (limit ${holeFrames(cfg)})`);
+        need(iq.moving_frames === 0 && iq.wearing === 0, `the structure is not at rest in the last ${cs.quiet / 60} s: moving in ${iq.moving_frames} frames, ${iq.wearing} joints wearing (busy until ${res.structure_busy_until_s} s)`);
+        need(iq.view_writes === 0 && iq.chunks_meshed === 0, `at rest the page still works for the structure: ${iq.view_writes} views written, ${iq.chunks_meshed} chunks meshed in the last ${cs.quiet / 60} s`);
+        need(iq.structure_jobs <= cs.quiet / 60 + 1, `${iq.structure_jobs} structure jobs in the last ${cs.quiet / 60} s (one a second carries the rubble's weight)`);
+        need(iq.shapes_changed === 0 && iq.drawn_changed === 0 && iq.moved === 0 && iq.crumbs_moved === 0 && iq.crumbs_turned === 0, `debris lying still changed in the last ${cs.quiet / 60} s: ${iq.shapes_changed} shapes, ${iq.drawn_changed} drawn sizes, ${iq.moved} moves, crumbs ${iq.crumbs_moved} moved ${iq.crumbs_turned} turned`);
+        need(res.whole_run.shapes_changed === 0 && res.whole_run.drawn_changed === 0, `a piece lying still changed its form: ${res.whole_run.shapes_changed} shapes, ${res.whole_run.drawn_changed} drawn sizes`);
+        if (cs.asleep) need(iq.awake === 0 && iq.crumbs_awake === 0, `not asleep in the last ${cs.quiet / 60} s: ${iq.awake} bodies, ${iq.crumbs_awake} crumbs awake`);
+        need(!S.some(x => x.issues), 'the page complains: ' + S.map(x => x.issues).filter(Boolean)[0]);
       } else if (cs.expect === 'bench') {
         const bn = await p.evaluate(() => ({ b0: window.__b0, phase: BENCH.phase, kind: BENCH.kind, steps: stepsDone - BENCH.f0, y: BENCH.kind === 'ball' ? benchBallY() : 0, rows: BENCH.rows.length, each5s: BENCH.rows.filter((r, i) => i % 5 === 0).map(r => +(r.ballY || 0).toFixed(1)), capped: debrisCapped }));
         const T0 = S.length ? tot(S[0]) : 0, lostV = T0 - Math.min(...S.map(tot)), made = Math.max(...S.map(tot)) - T0;
@@ -123,7 +153,7 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
       res.pass = !why.length;
     } catch (e) { res.why.push('the check itself failed: ' + e.message.split('\n')[0]); }
     await b.close();
-    fs.writeFileSync(path.join(out, `play_${name}.json`), JSON.stringify({ ...res, date: new Date().toISOString(), config: cfg }, null, 1));
+    fs.writeFileSync(path.join(out, `play_${name}${process.env.SF_HTML ? '_before' : ''}.json`), JSON.stringify({ ...res, date: new Date().toISOString(), config: cfg }, null, 1));
     const { why, ...shown } = res;
     console.log(`${res.pass ? 'PASS' : 'FAIL'} play ${name}: ${JSON.stringify(shown)}`); for (const w of why) console.log('  FAIL ' + w);
     if (!res.pass) failed = true;

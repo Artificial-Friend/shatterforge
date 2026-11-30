@@ -52,13 +52,20 @@ if pl:
         try: d = json.loads(p.read_text())
         except Exception: continue
         if "case" not in d: continue
-        if d.get("total_m3") is not None:
+        if "in_quiet" in d:
+            q, w = d["in_quiet"], d.get("whole_run", {})
+            kv = (f"structure busy until {d.get('structure_busy_until_s')} s; in the last {d.get('quiet_frames', 0) // 60} s: moving in {q.get('moving_frames')} frames, {q.get('wearing')} wearing, "
+                  f"{q.get('view_writes')} views written, {q.get('chunks_meshed')} chunks meshed, {q.get('structure_jobs')} structure jobs, {q.get('awake')} bodies and {q.get('crumbs_awake')} crumbs awake, "
+                  f"{q.get('shapes_changed')} shapes and {q.get('drawn_changed')} drawn sizes changed, {q.get('moved')} moved; a chunk waited {d.get('chunk_waited_frames')} frames at most; "
+                  f"whole run: {w.get('view_writes')} views, {w.get('chunks_meshed')} chunks meshed, {w.get('structure_jobs')} structure jobs, engine {w.get('engine_ms')} ms, page JS {w.get('page_js_ms')} ms")
+        elif d.get("total_m3") is not None:
             if 'steps' in d and 'lost_m3' in d:
                 kv = f"benchmark from its own start: {d.get('steps')} steps, {d.get('pieces')} pieces and {d.get('crumbs')} crumbs, {d.get('lost_m3')} m3 lost, {d.get('removed_over_limit')} removed over the debris limit" + (f", ball {d.get('ball_down_m')} m down" if d.get('ball_down_m') is not None else '')
             else:
                 kv = f"left the structure {d.get('left_structure_m3')} m3, pieces and crumbs {d.get('pieces_and_crumbs_m3')} m3, worst change of the total {d.get('worst_change_m3')} m3, hole before its debris {((d.get('hole_before_debris') or {}).get('longest'))} frames, ball moved {(d.get('ball') or {}).get('moved_m')} m and broke {(d.get('ball') or {}).get('broke_m3')} m3"
         else: kv = "on screen: " + (d.get("said") or "nothing")[:110]
-        L.append(f"| {d['case']} | {'pass' if d.get('pass') else '**FAIL**'} | {'; '.join(d.get('why') or []) or '-'} | {kv} | {age(p)} |")
+        before = p.stem.endswith('_before')
+        L.append(f"| {d['case']}{' on the build of 25 Nov (before)' if before else ''} | {'pass' if d.get('pass') else ('fails, as the fault it was written for' if before else '**FAIL**')} | {'; '.join(d.get('why') or []) or '-'} | {kv} | {age(p)} |")
 else: L.append("not run")
 L.append("")
 # lab
@@ -75,6 +82,56 @@ if labs:
         frames = d.get("frames"); steps = pf.get("steps")
         L.append(f"| {d['scenario']} | {frames}{' (shortened)' if d.get('shortened') else ''} | {'pass' if d['pass'] else '**FAIL**'} | {'; '.join(bad) or '-'} | {ph.get('roof_m', ['?', '?'])[0]} → {ph.get('roof_m', ['?', '?'])[1]} | {ph.get('settled_s') or 'no'} | {pf.get('gpu_ms', {}).get('median', '?')} | {age(p)} |")
 else: L.append("not run")
-L += ["", "## Known open problems", "", "Kept by hand in docs/GPU.md (\"Still to do\") and docs/LAB.md (\"What it found first\"); a failing check above that is listed there is known, any other is new.", ""]
+# known issues: each id with its state and its guards' last results (docs/KNOWN_ISSUES.md is the list, kept by hand)
+def guard_result(text):
+    out = []
+    eng = (res / "engine.txt").read_text() if (res / "engine.txt").exists() else ""
+    plays = re.findall(r"`play_check ([a-z0-9]+)`", text)
+    for m in re.finditer(r"`play_check [a-z0-9]+`((?:, `[a-z0-9]+`)+)", text): plays += re.findall(r"`([a-z0-9]+)`", m.group(1))
+    for name in plays:
+        f = res / f"play_{name}.json"
+        if f.exists():
+            try: out.append(f"play {name}: {'pass' if json.loads(f.read_text()).get('pass') else 'FAIL'}")
+            except Exception: pass
+        else: out.append(f"play {name}: not run")
+    for name in re.findall(r"lab `([a-z0-9]+)`", text):
+        f = res / f"{name}.json"
+        if f.exists():
+            try: out.append(f"lab {name}: {'pass' if json.loads(f.read_text()).get('pass') else 'FAIL'}")
+            except Exception: pass
+    for name in re.findall(r"`\w+::tests::(\w+)`", text):
+        m = re.search(rf"test \S*{name} \.\.\. (\w+)", eng)
+        out.append(f"test {name}: {m.group(1) if m else 'not in the last run'}")
+    if "test_wgsl" in text and (res / "wgsl.json").exists():
+        d = json.loads((res / "wgsl.json").read_text()); r = d["results"]; out.append("shaders: " + ("pass" if all(x for v in r.values() for x in v.values()) else "FAIL"))
+    seen = []
+    for x in out:
+        if x not in seen: seen.append(x)
+    return "; ".join(seen) or "no guard run"
+ki = root / "docs/KNOWN_ISSUES.md"
+L += ["", "## Known issues (docs/KNOWN_ISSUES.md)", ""]
+if ki.exists():
+    L += ["| Id | State | Guards, last result |", "| --- | --- | --- |"]
+    for line in ki.read_text().splitlines():
+        c = [x.strip() for x in line.split("|")]
+        if len(c) >= 8 and re.match(r"KI-\d+", c[1]): L.append(f"| {c[1]} | {c[6]} | {guard_result(c[5])} |")
+else: L.append("no list")
+# the goal: docs/MARKET.md, stage A's gates and the last real-GPU report
+L += ["", "## Against the market (docs/MARKET.md): stage A, at rest means at rest", ""]
+def pj(name):
+    f = res / f"play_{name}.json"
+    try: return json.loads(f.read_text())
+    except Exception: return None
+rows = []
+eng = (res / "engine.txt").read_text() if (res / "engine.txt").exists() else ""
+m = re.search(r"test \S*a_cut_building_rests \.\.\. (\w+)", eng)
+rows.append(("A cut building rests and then costs nothing (native, 11 cuts)", "pass", m.group(1) if m else "not in the last run"))
+b = pj("bend"); rows.append(("The page does nothing for a structure at rest (play bend, last 10 s)", "0 views, 0 chunks", f"{b['in_quiet']['view_writes']} views, {b['in_quiet']['chunks_meshed']} chunks" if b and 'in_quiet' in b else "not run"))
+st = pj("still"); rows.append(("Debris lying still does not change (play still, last 10 s)", "0 changes, all asleep", f"{st['in_quiet']['shapes_changed'] + st['in_quiet']['drawn_changed'] + st['in_quiet']['moved']} changes, {st['in_quiet']['awake']} bodies and {st['in_quiet']['crumbs_awake']} crumbs awake" if st and 'in_quiet' in st else "not run"))
+hz = pj("hz144"); rows.append(("Nothing undrawn as it breaks off (play hz144)", "0 frames", f"{(hz.get('hole_before_debris') or {}).get('longest')} frames" if hz else "not run"))
+bench = sorted((root / "bench").glob("*")) if (root / "bench").exists() else []
+rows.append(("Stage B: scale on a real GPU", "10,000 bodies and 50,000 particles at 60 steps a second", f"444 bodies and 5,600 particles at 60 steps a second (low preset, 9 Nov); newest report: {bench[-1].name if bench else 'none'}"))
+L += ["| Gate | Target | Last measured |", "| --- | --- | --- |"] + [f"| {a} | {b} | {c} |" for a, b, c in rows]
+L += ["", "Open problems that are not issues from play are kept by hand in docs/GPU.md (\"Still to do\") and docs/LAB.md; a failing check above that is listed there or in docs/KNOWN_ISSUES.md is known, any other is new.", ""]
 (root / "docs/STATUS.md").write_text("\n".join(L))
 print("docs/STATUS.md written")
