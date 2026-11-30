@@ -1527,3 +1527,52 @@ report describes: a damaged building costs a structure job four times a second, 
 numbers and three chunks meshed, with no end. That now ends (table above). Whether it is what was felt cannot be
 told from a software GPU: nothing has been measured on a real one since 9 November (KI-12). A benchmark report
 from the reporter's machine (key K, Copy) under `bench/` is what decides it.
+
+### The pass on this build, and what it found (30 November, software GPU)
+
+**A collapse that woke its heap every second.** Lab `collapse` (600 frames) passed on the build of 25 November
+(settled at 9.83 s) and failed on this round's first build: not settled by 10 s (12.4 s), one energy gain. No
+input reached the GPU after frame 380, yet an 80.68 m³ part at speed 0 was awake again about once a second and
+all 20,871 crumbs with it, while a 0.05 m³ piece rocked 2 cm (y 0.462 to 0.483) with a period of 60 frames. The
+solver's rule was older than this round (docs/GPU.md, 30 November); the heap the new structure rules leave showed
+it. Fixed in the solver, GPU test `wokenstill`. This is the first thing found that looks like "debris dancing"
+on loose rubble and like "performance feels worse": KI-2, KI-3.
+
+| Lab `collapse`, 600 frames | 25 Nov build | Before the solver's fix | After |
+| --- | --- | --- | --- |
+| Every piece asleep | 8.8 s | 11.5 s | 8.7 s |
+| Crumbs woken again all at once | once | about every second, 20,871 | never |
+| Energy gains while quiet | 0 | 1 | 0 |
+| Settled (limit: by 10 s) | 9.83 s | 12.4 s | no: 1 crumb of 21,120 awake at 10.0 s (KI-14) |
+
+**The rest of the pass** (`lab-results/r30/`, each check once unless said):
+
+- GPU suite: 55 of 55. Engine: 113 native tests.
+- `play_check`: blast, hz144, bend, still, low, noworker, tiny, nogpu, nocreate, lost, benchk pass. After the
+  ball's change below, blast, bend and still again: pass (bend busy until 24.8 s; still until 17.3 s, 14.3 s the
+  run before: KI-13).
+- Lab `ball` passes. The Quarter, 15 scenarios: 12 pass (`qglass` among them, failing since 19 November).
+  `qchimney`: 13 pieces moving further than their speed allows, not settled by 15 s. `qoffice`: 6 such pieces,
+  2 pieces thrown up at over 5 m/s, 2 crumbs at over 10 m/s, 6 energy gains (24 November: 4 pieces, 1 crumb).
+  Not explained; KI-10.
+- `collapse --frames 150 --twice-view`: "settled by 3" fails in both runs, as a 150-frame run of this scenario
+  does; the two runs are compared for sameness, not for settling.
+
+**The ball on the roof.** `play_check benchball` went 38.65 m in 25 s on this round's first build, then 11.10 m
+and 23.44 m in two runs of the next. In both of those the ball ended at rest with nothing found under it ("bears
+on the structure at 0 points, on loose pieces at 0") and no weight applied: its body is three eight-sided discs
+whose corners reach to 1.41 r, and its bearing was sampled to 1.0 r. Sampled to 1.3 r (`ball.js ballBearing`):
+three runs with no such state, 24.72, 24.72 and 30.35 m, the last with 3,869 pieces removed over the debris
+limit, which the check counts as a failure. The lab's `qroofball` (1,500 frames), the same from run to run: 29.18 m
+on the first build, 26.05 m with the solver's fix, 20.79 m with the wider bearing, where the ball now bears on the
+structure at one or two points for seconds while the floor's joints fail a few a step (one of them at 2,680% of
+its strength). The limit of 30 m is not met and not loosened: KI-9. The cure is a ball that is a sphere on the
+GPU and a weight applied in the step, not four times a second; not tried.
+
+**The check's own fault.** `play_check nogpu` stood at its first frames for ever, twice, for two hours each: the
+5 s wait added to the harness that day used a GPU device that case does not have (KI-15).
+
+**Not published.** The order asked for is numbers, then pictures, then the page. The numbers are not all good
+(`collapse`, `qchimney`, `qoffice`, `qroofball`, `benchball`), so the artifact still holds the build of 25
+November. The pictures of `bend` and `still` were looked at: the hall is the same picture at 25 s and at 70 s with
+the view on; the rubble lies under the frame.

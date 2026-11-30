@@ -629,6 +629,12 @@ Pairs beyond `maxPairs` are lost, and a lost ground pair lets a piece fall throu
 
 ## Still to do
 
+- **A small piece rocking on a heap, and the crumbs by it that sleep late** (30 November; lab `collapse`, 600 frames,
+  software GPU: a 0.05 m³ piece moves 4 to 6 mm up and down until 8.5 s, every piece is asleep at 8.7 s, and 1 crumb of
+  21,120 is awake at 10.0 s, so "settled by 10" fails; the build of 25 November settled at 9.83 s). A crumb with an
+  awake piece near it sleeps only by the centimetre rule; with none near, within twice its radius, at quarter rate
+  (2 s). Not tried: anything on the piece's rocking. The limit stays. docs/KNOWN_ISSUES.md, KI-14.
+
 - **The weight of big loose bodies does not all reach the structure** (24 November; lab `qroofball`: "66 t applied of
   5,453 sent" at one read). A resting body's weight is booked at the standing brick within 4 m under its centre
   (`rest_load`); a broken slab lying across a hole has none there and loads nothing. Not tried.
@@ -669,3 +675,21 @@ Pairs beyond `maxPairs` are lost, and a lost ground pair lets a piece fall throu
 - **A piece squeezed under a slab 163 times its mass, with crushing off (open; GPU test `landing163`, not in the default run, 18 November).** A 7,680 kg slab and the 47 kg piece under it land on the ground together at 5 m/s, the solver alone (`crushing = false`). The piece is pressed 4.4 cm into the ground by frame 5 and is back out by frame 13; meanwhile it spins, its corners closing on the ground and on the slab at 3 to 5 m/s while its centre moves at under 0.4, and its velocity read each frame swings: with the restitution rule of 18 November, +0.05, +0.36, **+0.91**, −0.13 m/s in frames 3 to 6 (the test allows 0.6 up); before the rule, +0.02, +0.05, −0.54, +0.06, and its largest reading was the 0.50 of its own bounce in the first frame, which the rule has taken away (concrete on the ground at 5 m/s does not bounce). It was as deep in the ground before as after: the rule changed which way the reading swings, not the squeeze. It is not thrown: its highest place is where it came to rest. Tried: the trace of every frame and every contact, with the rule and without it (the numbers above); the energy limit of the same day changes nothing here (one shape each). No change to the solver has been tried. In the game such a piece is crushed in that step (pinch), which is the engine's answer to it; the other three cases of `landing` (960 kg at 7.7 and 2 m/s, 207 kg at 7.7) pass and stay in the default run.
 - **Contact sag.** Stiffer contacts are still needed. A 20-high stack sags 7 mm (0.35 mm per contact), within budget but not the micron level of real masonry.
 - **CPU reference.** The CPU engine does not have compound bodies, materials or restitution. It stays the reference for the box core only.
+
+## 30 November: a body woken and not moved wakes nothing
+
+`wake()` set a body's rest timer to 0, as a move of 1 cm does, and `prep_shapes` takes a timer under a quarter
+second as "going somewhere", which wakes the resting crumbs in the 4 m cells under the body's box. So a part
+lying still, woken by a small piece rocking against it (`pair_wake_emit`) or by a box of `wakeNear`, woke its whole
+heap. Lab `collapse` (600 frames, software GPU): an 80.68 m³ part at speed 0 woken about once a second from
+frame 380 to 620, 20,871 crumbs awake again each time, settled at 12.4 s; the build of 25 November, with the same
+rule and another heap, settled at 9.83 s.
+
+Now a woken body is marked (`F_FL.x` 0.25: woken, not moved since; 0 awake, 1 asleep) and is "going" by its timer
+only once it has moved its centimetre (`finish` clears the mark). By speed it is going as before.
+
+GPU test `wokenstill` (a block asleep on the ground, 300 crumbs asleep beside it, a `wakeNear` box that touches
+the block alone, 40 steps): before, 280 crumbs awake for 28 frames, the block moved 0; now 0 crumbs awake. Limits: 0
+crumbs, the block woken, moved under 1 mm. The whole suite on the change: 55 of 55 (`node engine/gpu/test_gpu.cjs`,
+software GPU, 30 November). Lab `collapse` on it: no crumbs woken again, every piece asleep at 8.7 s (11.5 s
+before the change, 8.8 s on 25 November), no energy gain; "settled by 10" still fails, on one crumb (above).
