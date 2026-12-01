@@ -1645,8 +1645,13 @@ is the build's.
 6 boxes), at rest for 0.65 s at 4 to 7 mm/s with its island not yet asleep, loses its contact with a 439 kg piece
 at frame 574 and slides, 0.05 m/s faster each frame (0.33 m/s at frame 580). Between frames 580 and 590 the crumbs
 go from 23,075 to 23,240 (a piece crushed) and the awake bodies from 10 to 25; 25 to 42 stay awake until 12.8 s.
-Not checked: that the crushed piece was asleep (the trace's `awake` lists bodies only while 12 or fewer are awake,
-so it is empty from frame 581).
+Traced again by number (`SF_TRACE_BODIES=522,430,652,698,touch --trace 568:592`): body 522 does not rest on the
+ground. It is held between faces of body 430 (865 kg, awake), which puts 4,380 N s a step on it where its weight
+is 500, two of them opposite at 1,600 each; it creeps at 4 to 7 mm/s for 0.65 s and at frame 574 lets go and
+slides down 430's face at 3 m/s a second (0.83 m/s at frame 592). Nothing it touches is crushed in those frames;
+the piece crushed between frames 580 and 590 is not one of them. So the late rest begins with a piece gripped by
+a lighter one and creeping ("small piece creep", docs/GPU.md, "Still to do"), not with a crush. That the change
+to `pinch` caused it is not shown: the two builds' runs differ from early on (67 breaks and 53).
 
 **`qroofball`, traced** (`SF_TRACE_BODIES=big,touch --trace 1488:1499`). At 25 s the ball is neither at rest nor
 hung: it is at 14.5 m, nearly stopped at frame 1488 (0.03 m/s down) on a 29 t part that carries it (85,000 to

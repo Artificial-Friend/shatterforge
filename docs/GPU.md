@@ -746,8 +746,7 @@ least twice, squeeze over mass at least 3 m/s, stress at least the weakest crush
   concrete pad: not crushed, on both builds. (108 t on 9 kg, `SP_BH=1.5,5,1.5 SP_PH=0.084`: stood before, crushed
   at frame 1 now.) The suite is 58 of 58.
 - Lab `qchimney`, 900 frames: roof down 10 m at 15 s (0.01 m before; limit 10), 11 crushed.
-- What it costs (lab, the pass of 1 December, docs/LAB.md): `qmill` rests later. At 9.7 s a 3 t piece that had
-  rested for 0.65 s slides, 165 crumbs are made in the next ten frames (a piece crushed), 15 bodies wake and are
-  asleep again only at 14.5 s (settled 13.4 s on the build before; limit 15). Whether the crushed piece was a
-  sleeper was not checked. Not narrowed: a piece that cannot bear what is on it is crushed asleep as it would be
-  awake; what is slow is 15 bodies taking 4.8 s to rest again.
+- On the pass with it (docs/LAB.md, 1 December, later) lab `qmill` rests later (not by 15 s; 13.4 s on the build
+  before). Traced: a 3 t piece gripped between faces of an 865 kg piece (4,380 N s a step on it, its weight 500)
+  creeps for 0.65 s, lets go at 9.6 s and slides; a piece is crushed after it and 15 bodies wake until 14.5 s.
+  That the change to `pinch` caused this is not shown; the grip and the creep are faults of their own.
