@@ -677,6 +677,8 @@ async function labRun() {
         for (let q = 0; q < cnt; q++) pts.push({ ra: r3(man, o + (6 + 2 * q) * 4), jn: +man[o + 14 * 4 + q].toFixed(0), rv: +man[o + 15 * 4 + q].toFixed(2) });
         row.contacts.push({ a, b, ma: a > 0 ? (bod[a * 20 + 3] > 0 ? Math.round(1 / bod[a * 20 + 3]) : 0) : 0, mb: bod[b * 20 + 3] > 0 ? Math.round(1 / bod[b * 20 + 3]) : 0, n: r3(man, o + 4), cnt, pts, e: +man[o + 64].toFixed(2), J: Math.round(man[o + 65]), ap: +man[o + 66].toFixed(2) });
       }
+      // ('touch': and every body one of them touches, so that a sleeping prop is seen)
+      if (String(window.__traceBodies).includes('touch')) { const more = new Set(); for (const c of row.contacts) for (const x of [c.a, c.b]) if (x > 0 && x < gpu.n1 && !want.has(x)) more.add(x); for (const x of more) row.bodies.push(bodyRow(x)); }
       // (and the static shapes within a metre of the first of them)
       if (row.bodies[0]) { const c = row.bodies[0].p, o1 = gpu.bodies[0].p; const wp = (sh) => [0, 1, 2].map(k => o1[k] + sh.lp[k]);
         row.near = gpu.shapes.map((sh, k) => ({ sh, k })).filter(({ sh }) => { if (!sh || sh.dead || sh.body !== 1 || !sh.lp) return false; const w = wp(sh); return Math.abs(w[0] - c[0]) < 0.6 + sh.h[0] && Math.abs(w[1] - c[1]) < 0.6 + sh.h[1] && Math.abs(w[2] - c[2]) < 0.6 + sh.h[2]; }).slice(0, 80).map(({ sh, k }) => ({ k, p: wp(sh).map(x => +x.toFixed(3)), h: sh.h.map(x => +x.toFixed(3)), hull: sh.hull || 0 })); }

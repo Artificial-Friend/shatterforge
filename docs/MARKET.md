@@ -65,7 +65,8 @@ solver should carry tens of thousands; nothing measured says it does. Every timi
 software GPU, which says nothing about a real one.
 
 **5. Honesty of the picture: about level, with known gaps.** Volume is conserved to 0.01 m³ in 7,944 in the
-player-path checks; a part can be undrawn for 2 to 5 frames as it breaks off (open); with the default debris
+player-path checks; nothing is undrawn as it breaks off (0 frames in `play_check blast` and `hz144`, software
+GPU, 1 December; 5 frames before 30 November); with the default debris
 limit a large collapse removes four fifths of its debris (by setting, said on screen).
 
 **6. Reach: far behind.** One browser family verified (Chrome; Firefox compiles the shaders, not run), no

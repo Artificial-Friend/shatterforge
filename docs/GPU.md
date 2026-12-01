@@ -629,11 +629,20 @@ Pairs beyond `maxPairs` are lost, and a lost ground pair lets a piece fall throu
 
 ## Still to do
 
-- **A small piece rocking on a heap, and the crumbs by it that sleep late** (30 November; lab `collapse`, 600 frames,
-  software GPU: a 0.05 m³ piece moves 4 to 6 mm up and down until 8.5 s, every piece is asleep at 8.7 s, and 1 crumb of
-  21,120 is awake at 10.0 s, so "settled by 10" fails; the build of 25 November settled at 9.83 s). A crumb with an
-  awake piece near it sleeps only by the centimetre rule; with none near, within twice its radius, at quarter rate
-  (2 s). Not tried: anything on the piece's rocking. The limit stays. docs/KNOWN_ISSUES.md, KI-14.
+- **A sleeping piece is a wall, and is never crushed** (1 December; lab `qchimney`, 900 frames, software GPU). The
+  chimney's 111 t shaft and the 10 t ring under it come to rest on loose pieces of 9 to 64 kg; asleep, one 9 kg
+  piece takes the whole weight (33,014 N s a step) and `pinch` does not look at it, since it does not move. The roof
+  goes down 0.01 m (limit 10). Until the wake rule of 1 December (below) the pieces were woken again and crushed
+  awake, 79 of them, and the chimney fell 12.75 m; what woke them was not found (the first is an 881 kg piece at
+  frame 171). Not tried yet: the squeeze test for a sleeping piece under a moving one. docs/KNOWN_ISSUES.md, KI-17.
+- **One of two heavy parts falls asleep and the other is pressed down** (1 December; lab `collapse`, frames 336 to
+  354: a 296 t part asleep on a 130 t part, the lower one 2.2 cm down in 18 frames, while both were awake it had
+  crept 6 mm up). The sleeper is a wall and the awake one takes all of the overlap's correction. `uf_sleep` lets a
+  body sleep alone after twice the rest time, whatever it touches. Not tried. No scene. KI-16.
+- **A fast body wakes everything whose box it overlaps** (`prep_woken`, over 3 m/s), whatever the masses: the rule
+  of 1 December for contacts is not applied there. Not looked at.
+- **A small piece creeps at 2 to 3 cm/s before it sleeps** (lab `collapse`, a 923 kg piece, frames 404 to 472). It
+  no longer wakes the part beside it; its own creep is unchanged. KI-3 (3).
 
 - **The weight of big loose bodies does not all reach the structure** (24 November; lab `qroofball`: "66 t applied of
   5,453 sent" at one read). A resting body's weight is booked at the standing brick within 4 m under its centre
@@ -642,7 +651,7 @@ Pairs beyond `maxPairs` are lost, and a lost ground pair lets a piece fall throu
   past the sphere for the 5 m ball; the page looks for what it bears on up to 1.5 m off the sphere (docs/LAB.md).
   And its weight on loose pieces acts four times a second, not in the step. Not tried: a sphere shape on the GPU.
 
-- **A part cut free can be undrawn for 2 to 5 frames** (24 November; `play_check hz144`: 52.85 m³ for up to 5 frames of 144 Hz). The page side: docs/LAB.md, 24 November, "Open". Not tried: drawing a new body at its birth pose.
+- **A part cut free could be undrawn for 2 to 5 frames (closed, 30 November).** Debris is drawn from the frame it is made in: `play_check blast` and `hz144`, 0 frames (5 frames and 52.85 m³ before). KI-6.
 
 - **Standing structure pushes what rests on it and is not pushed back within a step** (24 November; lab `qroofball`,
   frame 444: a 514 t ball at rest rose 3.8 mm and took 0.17 m/s as the floor under it moved; 17 kJ, the energy
@@ -693,3 +702,35 @@ the block alone, 40 steps): before, 280 crumbs awake for 28 frames, the block mo
 crumbs, the block woken, moved under 1 mm. The whole suite on the change: 55 of 55 (`node engine/gpu/test_gpu.cjs`,
 software GPU, 30 November). Lab `collapse` on it: no crumbs woken again, every piece asleep at 8.7 s (11.5 s
 before the change, 8.8 s on 25 November), no energy gain; "settled by 10" still fails, on one crumb (above).
+
+## 1 December: what a woken body wakes, and what may wake a sleeping one
+
+Two more changes, each found by running the one before. Rest here is 1 cm in 0.5 s (`sleep_dist`, `sleep_time`):
+2 cm/s.
+
+**A woken body wakes the crumbs that touch it.** With the change above, a block asleep on a sleeping heap and woken
+sank into it: the crumbs that held it were no longer woken, and asleep they bear nothing. GPU test `wokenheap` (a
+21.6 t block asleep on 1,500 sleeping crumbs, woken by a box of `wakeNear`): sank 4.35 cm; 1.9 mm before the change of
+30 November. Now `prep_shapes` marks the coarse cells of a woken, unmoved body with bit 4, and `p_prep` wakes a
+sleeping crumb there only if it touches the body (`woken_touch`): `wokenheap` 1.9 mm, 226 crumbs awake at most;
+`wokenstill` 0 crumbs awake that do not touch the block, 37 that lean on it (counted apart).
+
+**A sleeping body is woken by a mover only if the mover could move it, or is under it.** Lab `collapse` on that
+build (600 frames): 2 energy gains, 2,235 crumbs and 1 body awake at 10 s. Traced (`SF_TRACE_BODIES`): a 923 kg
+piece crept at 2 to 3 cm/s beside a sleeping 130 t part, slid off, and as its speed measure passed `wake_speed`
+(0.25 m/s) at frame 472 it woke the part, which rose from 2.813 to 2.836 m by frame 500 with 1.4 to 20 MN s on its
+contacts. (It had been pressed down those 2.2 cm at frames 336 to 354: "Still to do", above.) Two bodies in a
+contact can share at most the mover's speed times m / (m + M); under the rest speed the sleeper would be at rest
+again at once. So `pair_wake_emit` now wakes the sleeper only if that shared speed reaches 2 cm/s, or if the mover
+is under it (the normal from the mover to the sleeper points up, over 0.3): what a body rests on must be able to
+leave. A body over 3 m/s still wakes all in its way (`prep_woken`).
+
+GPU test `lightwake`: a 19 kg box thrown at 2 m/s into the side of a sleeping 9.6 t block (shared: 4 mm/s) woke it
+before and does not now (moved 0); a 1,229 kg box at 2 m/s (shared: 23 cm/s) wakes it; a 2.9 t slab asleep across
+two blocks, hit from below by the 19 kg box, wakes. The last tests the "under it" branch, not a support leaving.
+The whole suite: 57 of 57 (software GPU, 1 December). Lab `collapse`, 600 frames: settled at 7.72 s (limit 10; 9.83 s
+on the build of 25 November), 0 energy gains, every body and crumb asleep from frame 470.
+
+**What it broke: the chimney stands** (lab `qchimney`; "Still to do", first item; KI-17). The same run with the
+rule switched off falls 12.75 m. The rule is not narrowed for that: the fall depended on pieces being woken by
+something not found, and the fault is that a sleeping 9 kg piece carries 111 t.

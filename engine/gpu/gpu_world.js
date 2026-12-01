@@ -939,7 +939,7 @@ fn pair_wake_emit(si: u32, sj: u32, bi: u32, bj: u32, vi: vec3f, ri: f32, rj: f3
   // as the disturbance really goes
   let spi = length(vi) + length(S(bi, S_W).xyz) * ri; let spj = length(S(bj, S_V).xyz) + length(S(bj, S_W).xyz) * rj;
   // And it must be able to move the sleeper, or be under it. The two can share at most sp m / (m + M); below the
-  // speed of a body counted at rest (sleep_dist in sleep_time, 1 cm/s) the sleeper would be at rest again at
+  // speed of a body counted at rest (sleep_dist in sleep_time, 2 cm/s) the sleeper would be at rest again at
   // once, so it is left a wall. Lab collapse, 30 Nov, frame 472: a 923 kg piece sliding off at 0.32 m/s woke the
   // 130 t part beside it (0.002 m/s shared), which rose 2.3 cm out of its heap under a sleeping 296 t part: 2
   // energy gains, 2,235 crumbs awake at 10 s. What is under a sleeper (the normal from the mover to it points

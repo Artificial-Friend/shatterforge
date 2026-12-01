@@ -1572,7 +1572,47 @@ GPU and a weight applied in the step, not four times a second; not tried.
 **The check's own fault.** `play_check nogpu` stood at its first frames for ever, twice, for two hours each: the
 5 s wait added to the harness that day used a GPU device that case does not have (KI-15).
 
+### 1 December: the pass on the build with the wake changes (commit 44e9460, software GPU, one run each)
+
+The solver changed three times between the pass above and this one (docs/GPU.md, 30 November and 1 December);
+`lab-results/r30/stale1` to `stale3` hold the passes on the builds between.
+
+| | 25 Nov build | Pass above | This pass |
+| --- | --- | --- | --- |
+| Lab `collapse`, 600 frames: settled (limit 10 s) | 9.83 s | no (1 crumb at 10.0 s) | 7.7 s |
+| Lab `collapse`: energy gains | 0 | 0 | 0 |
+| Lab `qchimney`, 900 frames: roof down (limit 10 m) | | 12.75 m, 13 pieces moving too far, not settled | **0.01 m**, 0 pieces, settled 7.9 s |
+| Lab `qoffice`, 600 frames: pieces moving too far / thrown up / crumbs thrown up / energy gains | | 6 / 2 / 2 / 6 | 5 / 1 / 9 / 2 |
+| Lab `qroofball`, 1,500 frames: the ball went down (limit 30 m) | | 20.79 m | 33.75 m |
+| Lab `qroofball`: energy gains | | | 2 |
+| `play_check benchball`: down in 25 s (limit 30 m) | | 24.72, 24.72, 30.35 m | 25.14 m, at rest on nothing for 7.25 s |
+| `play_check bend`: structure busy until; a chunk's mesh waited | 70 s (the end); 3,566 frames | 24.8 s; 0 | 24.8 s; 0 |
+| `play_check still`: busy until; moved in the last 10 s | 16.4 s; 0 | 17.3 s; 0 | 17.3 s; 0 |
+
+- Pass: GPU suite 57 of 57; engine 113 native tests; `play_check` blast, hz144 (0 frames with less drawn than
+  exists), bend, still, low, noworker, tiny, nogpu, nocreate, lost, benchk; lab `collapse`, `ball`; the Quarter:
+  quarter, qtemple, qaqueduct, qvilla, qglass, qbarn, qtower, qmill (settled 13.4 s), qballhall, qballglass,
+  qballtemple, qballoffice.
+- Fail: `qchimney`, `qoffice`, `qroofball` (energy gains only), `benchball`.
+- `collapse --frames 150 --twice-view`: "settled by 3" fails in both runs, as a 150-frame run does.
+
+**The chimney stands: caused by this round.** Traced (`SF_TRACE_BODIES=292,299,touch`, the lab's new `touch` lists
+every body the traced ones touch): the shaft (111.7 t) and the ring it stands on (10 t) creep at 4 to 12 cm/s on the
+blown foot's loose pieces from frame 60. On this build the pieces fall asleep one by one and hold: at frame 176 a
+9 kg piece, asleep, takes 33,014 N s a step where the awake pieces beside it take 200 to 1,100; at frames 188 to
+220 a sleeping 64 kg piece takes 33,000 to 43,000; the ring sleeps at frame 244 and the shaft at 253, upright, its
+centre over the ring's. With the wake rule switched off (same build otherwise) the two runs part at frame 171,
+when an 881 kg piece under the shaft is awake in one and asleep in the other; from frame 192 the shaft turns
+steadily (0.006, 0.03, 0.29 rad/s at frames 180, 240, 444) and is down by frame 564, 79 pieces crushed. What woke
+that piece was not found. A sleeping piece is not crushed (`pinch`: moving bodies only), so the chimney's fall
+hung on its props being woken. KI-17; docs/GPU.md, "Still to do".
+
+**Earlier statements corrected.** "The ball benchmark's stall is not the solver fix" was not established: on this
+build `benchball` hung for 7.25 s in its one run, and the lab's `qroofball` went 12.96 m further than on the build
+before. Lab `collapse` not settling (KI-14) was put down to a late crumb; it was a 130 t part woken by a 923 kg
+piece.
+
 **Not published.** The order asked for is numbers, then pictures, then the page. The numbers are not all good
-(`collapse`, `qchimney`, `qoffice`, `qroofball`, `benchball`), so the artifact still holds the build of 25
+(1 December: `qchimney`, `qoffice`, `qroofball`, `benchball`), so the artifact still holds the build of 25
 November. The pictures of `bend` and `still` were looked at: the hall is the same picture at 25 s and at 70 s with
 the view on; the rubble lies under the frame.
