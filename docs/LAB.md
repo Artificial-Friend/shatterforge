@@ -1682,3 +1682,8 @@ a step, median): the build of 25 November 1,568 and 1,557; build 44e9460 1,475 a
 and 1,564. The builds differ by less than one build's two runs do (up to 6%). The 14 to 21% between the last two
 passes was the machine, not the build. This says nothing about a real GPU, and nothing about the later part of a
 collapse, where the builds differ in what is awake.
+
+**Corrected.** The commit of the check (f686f91) said the page differs from the one before only by the build's
+stamp. It does not: the lab's code is part of the built page, so the page changed by the check's seven lines.
+`play_check blast bend still` on the rebuilt page, software GPU: all three pass (bend: busy until 24.7 s, no
+chunk waiting; still: 14.3 s; blast: volume changed by 0.01 m3 at worst), the same values as before the rebuild.
