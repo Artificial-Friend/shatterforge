@@ -57,10 +57,11 @@ each; `lab-results/r30`). docs/STATUS.md has every row.
   scenarios (12 on the build before, 44e9460).
 - Fail, and moved the wrong way against the build before (44e9460):
   - lab `qmill`: not settled by 15 s (13.4 s before). 10 bodies were awake at 9.7 s, then 25 to 42 from 10 s to
-    12.8 s, all asleep at 14.5 s, 38 crumbs still awake at 15 s. What woke them at 10 s is being traced.
+    12.8 s, all asleep at 14.5 s, 38 crumbs still awake at 15 s. Traced: a 3 t piece at rest for 0.65 s slides at 9.6 s, a piece is crushed (165 crumbs) and 15 bodies wake (docs/LAB.md, 1 December, later). The lab repeats exactly, so this is the build's doing.
   - lab `qroofball`: the ball went 29.22 m by 25 s (limit 30; 33.75 m before), 2 energy gains on both builds
     (KI-7). It is not at rest at 25 s on either build (145 bodies awake, parts still breaking), so the depth is
-    where it was at 25 s, not where it stops.
+    where it was at 25 s, not where it stops. Traced at 25 s: the ball is going down in stops and starts (nearly
+    stopped on a 29 t part at 14.5 m, then down again at 0.48 m/s); it is not hung.
 - Fail, as before or better:
   - lab `qchimney` (KI-17): the roof goes down 10 m again (0.01 m before); 11 pieces moving further than their
     speed allows, not settled by 15 s.

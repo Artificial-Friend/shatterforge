@@ -734,3 +734,20 @@ on the build of 25 November), 0 energy gains, every body and crumb asleep from f
 **What it broke: the chimney stands** (lab `qchimney`; "Still to do", first item; KI-17). The same run with the
 rule switched off falls 12.75 m. The rule is not narrowed for that: the fall depended on pieces being woken by
 something not found, and the fault is that a sleeping 9 kg piece carries 111 t.
+
+**A sleeping piece under a moving body can be crushed** (1 December, commit c09a5a3; scene `sleepprop`). In
+`pinch`, squeeze was half of what the contacts put on a body beyond their net. A sleeping body is held as fixed:
+what holds it gives back whatever presses it, so the solver shows no opposing pair and its squeeze was 0. Now, for
+a sleeper, the downward part of the net of what moving bodies put on it is added to the squeeze; the other
+conditions are the same as for an awake piece (heaviest partner at least 20 times its mass, a moving partner at
+least twice, squeeze over mass at least 3 m/s, stress at least the weakest crushing strength). Software GPU:
+- `sleepprop`: a 518 t concrete block let go 1 mm above a sleeping 238 kg masonry cube: before, not crushed, the
+  block asleep on it at 3.5 m; now, crushed at frame 1, the block at 3.0 m. The same block on a sleeping 4,800 kg
+  concrete pad: not crushed, on both builds. (108 t on 9 kg, `SP_BH=1.5,5,1.5 SP_PH=0.084`: stood before, crushed
+  at frame 1 now.) The suite is 58 of 58.
+- Lab `qchimney`, 900 frames: roof down 10 m at 15 s (0.01 m before; limit 10), 11 crushed.
+- What it costs (lab, the pass of 1 December, docs/LAB.md): `qmill` rests later. At 9.7 s a 3 t piece that had
+  rested for 0.65 s slides, 165 crumbs are made in the next ten frames (a piece crushed), 15 bodies wake and are
+  asleep again only at 14.5 s (settled 13.4 s on the build before; limit 15). Whether the crushed piece was a
+  sleeper was not checked. Not narrowed: a piece that cannot bear what is on it is crushed asleep as it would be
+  awake; what is slow is 15 bodies taking 4.8 s to rest again.

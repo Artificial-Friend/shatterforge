@@ -1616,3 +1616,47 @@ piece.
 (1 December: `qchimney`, `qoffice`, `qroofball`, `benchball`), so the artifact still holds the build of 25
 November. The pictures of `bend` and `still` were looked at: the hall is the same picture at 25 s and at 70 s with
 the view on; the rubble lies under the frame.
+
+### 1 December, later: the pass on the build that crushes a sleeping piece (commit c09a5a3, software GPU, one run each)
+
+`lab-results/r30/run.sh` (the GPU suite, `play_check` in 12 cases, lab `collapse` 600 frames, `ball`, the Quarter,
+`complex`). The container restarted between this pass and the one above, so step times are not compared.
+
+| Check | Build 44e9460 | Build c09a5a3 |
+| --- | --- | --- |
+| GPU suite | 57 of 57 | 58 of 58 (`sleepprop` new) |
+| play blast, hz144, low, noworker, tiny, nogpu, nocreate, lost, benchk | pass | pass |
+| play bend | pass, busy until 24.8 s | pass, 24.7 s, a chunk waited 0 frames |
+| play still | pass, 17.3 s | pass, 14.3 s |
+| lab `collapse` | settled 7.7 s | settled 7.5 s |
+| lab `qchimney` | roof down 0.01 m (limit 10), settled 7.9 s | roof down 10 m; 11 pieces moving further than their speed allows; not settled by 15 s (bodies asleep at 14.7 s, 2 crumbs awake at 15 s) |
+| lab `qmill` | pass, settled 13.4 s, 56 crushed | not settled by 15 s (bodies asleep at 14.5 s, 38 crumbs awake at 15 s), 65 crushed |
+| lab `qoffice` | 5 such pieces, 1 piece and 9 crumbs thrown up, 2 energy gains | 4, 1, 9, 1 |
+| lab `qroofball` | 33.75 m, 2 energy gains | 29.22 m (limit 30), 2 energy gains |
+| play benchball | 25.14 m, bore on nothing 7.25 s | 27.87 m, 0.25 s, "budget" (430 pieces removed over the debris limit) |
+| lab `complex` | not run (19 Nov: roof fall 2.54 m, 3 energy gains) | roof fall 2.75 m (limit 3), 1 energy gain, settled 8.7 s |
+| the other 10 Quarter scenarios, `complexstand`, `complexcol`, `complexroom`, `keystone`, lab `ball` | pass | pass |
+
+**The lab repeats.** `qmill` run again to frame 640 gave the same awake bodies, awake crumbs, contacts, breaks and
+structure jobs at every tenth frame from 300 to 630 as the pass's run. A difference between two builds in the lab
+is the build's.
+
+**`qmill`, traced** (`SF_TRACE_BODIES=awake --trace 560:640`). 10 bodies awake at 9.67 s. Body 522 (3,058 kg,
+6 boxes), at rest for 0.65 s at 4 to 7 mm/s with its island not yet asleep, loses its contact with a 439 kg piece
+at frame 574 and slides, 0.05 m/s faster each frame (0.33 m/s at frame 580). Between frames 580 and 590 the crumbs
+go from 23,075 to 23,240 (a piece crushed) and the awake bodies from 10 to 25; 25 to 42 stay awake until 12.8 s.
+Not checked: that the crushed piece was asleep (the trace's `awake` lists bodies only while 12 or fewer are awake,
+so it is empty from frame 581).
+
+**`qroofball`, traced** (`SF_TRACE_BODIES=big,touch --trace 1488:1499`). At 25 s the ball is neither at rest nor
+hung: it is at 14.5 m, nearly stopped at frame 1488 (0.03 m/s down) on a 29 t part that carries it (85,000 to
+148,000 N s a step; the ball's weight is 84,000), then going down again at 0.48 m/s from frame 1494. It goes down
+floor by floor in stops and starts, so "how far by 25 s" is where it was at 25 s, on both builds, and moves with
+any change (33.75 m, then 29.22 m in the lab; 25.14 m, then 27.87 m on the page). The 30 m limit was met on the
+build before partly by timing. The limit is not changed here.
+
+**The trace's options, as found.** `ball` takes only bodies thrown as balls: not the weight of `qroofball` (an
+empty trace; use `big`). `big,touch` over 120 frames of `qroofball` crashed the page; 12 frames work.
+
+**Not published.** The numbers are not all good: `qmill` and `qroofball` are below their limits where the build
+before met them, and `qchimney`, `qoffice`, `complex` and `benchball` fail as before.
