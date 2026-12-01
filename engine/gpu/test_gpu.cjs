@@ -6,7 +6,7 @@ const { chromium } = require(process.env.PW || 'playwright');
 const fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '..', '..');
 const wasm = fs.readFileSync(path.join(root, 'target/wasm32-unknown-unknown/release/sf_demo.wasm')).toString('base64');
-const ALL = ['box', 'determinism', 'stack', 'column', 'bounce', 'incline', 'wall', 'bullet', 'passby', 'wedge', 'sleeper', 'crushgive', 'crushride', 'hardland', 'stumpland', 'crumbpop', 'crumbnest', 'wokenstill', 'wokenheap', 'lightwake', 'pinched', 'tread', 'snapmass', 'crumbrest', 'beam', 'plate', 'sleep', 'pile', 'events', 'paircount', 'reuse', 'inherit', 'particles', 'pland', 'heapcreep', 'pilesleep', 'farwake', 'wakenear', 'spin', 'stuck', 'chain', 'rubble', 'sandwich', 'compound', 'crush', 'pinch', 'landing', 'bound', 'stumps', 'wakeup', 'snap', 'hulls', 'hullpairs', 'hullthrow', 'redpairs', 'freehull', 'freehullp'];  // 'bouncedbg' traces a bounce
+const ALL = ['box', 'determinism', 'stack', 'column', 'bounce', 'incline', 'wall', 'bullet', 'passby', 'wedge', 'sleeper', 'crushgive', 'crushride', 'hardland', 'stumpland', 'crumbpop', 'crumbnest', 'wokenstill', 'wokenheap', 'lightwake', 'sleepprop', 'pinched', 'tread', 'snapmass', 'crumbrest', 'beam', 'plate', 'sleep', 'pile', 'events', 'paircount', 'reuse', 'inherit', 'particles', 'pland', 'heapcreep', 'pilesleep', 'farwake', 'wakenear', 'spin', 'stuck', 'chain', 'rubble', 'sandwich', 'compound', 'crush', 'pinch', 'landing', 'bound', 'stumps', 'wakeup', 'snap', 'hulls', 'hullpairs', 'hullthrow', 'redpairs', 'freehull', 'freehullp'];  // 'bouncedbg' traces a bounce
 // (heap is out of the default run since 18 November: it fails, a known problem written down in docs/GPU.md,
 // "Still to do": the slab lands corner first on the heap and rocks, its centre up at 1.04 m/s for a limit of 0.76.
 // Run it by name: node engine/gpu/test_gpu.cjs heap)
@@ -1312,6 +1312,38 @@ const scenes = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
       check('lightwake', light.asleep_before === 1 && light.woken === 0 && light.moved_m < 0.001 && heavy.asleep_before === 1 && heavy.woken === 1 && slab.asleep_before === 1 && slab.woken === 1,
         { light_19kg_at_2ms: light, heavy_1229kg_at_2ms: heavy, slab_hit_from_below_19kg: slab });
     }
+    if (scenes.includes('sleepprop')) {
+      // A sleeping piece under a load it could not bear awake. Asleep a body is held as fixed in the step, and the
+      // squeeze test (pinch) counted only impulses that cancel on the piece itself: what its own support gives back
+      // is never solved while it sleeps, so a sleeping piece read as not squeezed and carried anything. Lab qchimney,
+      // 1 Dec: the chimney's 111 t shaft, its foot blown out, came to rest on loose pieces of 9 to 64 kg; one 9 kg
+      // piece, asleep, took 33,014 N s a step and the chimney stood (roof down 0.01 m; limit 10).
+      // (a) a masonry cube of 0.5 m (238 kg, 10 MPa) asleep on the ground; a 518 t concrete block let go 1 mm above
+      //     it (it arrives at 0.16 m/s, under the 0.25 m/s that wakes by contact; dropped from 2 cm it wakes the
+      //     cube): 5.1 MN on a quarter of a square metre, 20 MPa. It must be crushed and the block reach the ground
+      //     (centre at 3.0 m). Before: not crushed, the block asleep on the cube at 3.5 m. (SP_BH=1.5,5,1.5
+      //     SP_PH=0.084, the chimney's 108 t on 9 kg: the same, at 5.168 m.)
+      // (b) the same block set down on a sleeping concrete pad of 2 x 0.5 x 2 m (4,800 kg, 30 MPa): 1.3 MPa. The
+      //     pad must not be crushed, and the block is asleep on it (centre at 3.5 m) within 4 s.
+      const run = async (piece) => {
+        const w = await GpuWorld.create(dev, [piece], { substeps: 12, sleep: true, maxBodies: 8, maxShapes: 16 });
+        const pose = async () => { await dev.queue.onSubmittedWorkDone(); await settle(); return w.readPose(); };
+        for (let f = 0; f < 150; f++) w.step(1 / 60);
+        const r0 = await pose(); w.takeCrushed();
+        const BH = globalThis.SP_BH ? String(globalThis.SP_BH).split(',').map(Number) : [3, 3, 3], top = 2 * piece.shapes[0].h[1];
+        w.addBodies([{ shapes: [{ p: [0, top + BH[1] + 0.001, 0], q: [0, 0, 0, 1], h: BH, mat: MAT.concrete }], v: [0, 0, 0], w: [0, 0, 0] }]);
+        let crushedAt = -1; const ys = [];
+        for (let f = 1; f <= 240; f++) { w.step(1 / 60); if (f % 4 === 0 || f <= 8) { await pose(); if (w.takeCrushed().some(c => c.body === 1) && crushedAt < 0) crushedAt = f; } if (f % 40 === 0) { const r = await pose(); ys.push(+r.body[7 + 1].toFixed(3)); } }
+        const r1 = await pose(); w.destroy();
+        return { asleep_before: r0.sleeping[0], crushed_at_frame: crushedAt, block_y: ys, block_asleep: r1.sleeping[1] };
+      };
+      const PH = +globalThis.SP_PH || 0.25;
+      const weak = await run({ shapes: [{ p: [0, PH, 0], q: [0, 0, 0, 1], h: [PH, PH, PH], mat: MAT.masonry }], v: [0, 0, 0], w: [0, 0, 0] });
+      const pad = await run({ shapes: [{ p: [0, 0.25, 0], q: [0, 0, 0, 1], h: [1, 0.25, 1], mat: MAT.concrete }], v: [0, 0, 0], w: [0, 0, 0] });
+      const yw = weak.block_y[weak.block_y.length - 1], yp = pad.block_y[pad.block_y.length - 1];
+      check('sleepprop', weak.asleep_before === 1 && weak.crushed_at_frame > 0 && yw < 3.05 && pad.asleep_before === 1 && pad.crushed_at_frame < 0 && Math.abs(yp - 3.5) < 0.02 && pad.block_asleep === 1,
+        { masonry_cube_238kg: weak, concrete_pad_4800kg: pad });
+    }
     if (scenes.includes('wokenheap')) {
       // The other side of wokenstill: a block (21.6 t) asleep ON a heap of 400 sleeping crumbs over a sleeping slab,
       // woken by a box that touches it (a brick of the structure near it removed). Since 30 Nov a woken body wakes
@@ -1625,7 +1657,7 @@ const scenes = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
       done(r);
     }
     return out;
-  }, { wasm, scenes, SUB: +(process.env.SF_SUB || 0), SAND_PUSH: process.env.SAND_PUSH || null, SAND_MAT: process.env.SAND_MAT || null, SAND_SUB: process.env.SAND_SUB || null, SAND_COL: process.env.SAND_COL || null, SAND_FALL: process.env.SAND_FALL || null, COMP_N: process.env.COMP_N || null, COMP_FLOOR: process.env.COMP_FLOOR || null, RELAX: process.env.RELAX || null, HNOSLEEP: process.env.HNOSLEEP || null, HBOX: process.env.HBOX || null, HNOCRUSH: process.env.HNOCRUSH || null, HNORED: process.env.HNORED || null, HONLY: process.env.HONLY || null, HPDYN: process.env.HPDYN || null, HRANDOM: process.env.HRANDOM || null, HBIG: process.env.HBIG || null, KN: Object.fromEntries(['STUMP_PIECES', 'STUMP_TILT', 'STUMP_OP', 'DBG', 'STRESS_SEED', 'STRESS_N', 'STRESS_F', 'STRESS_WATCH', 'STRESS_NORED', 'STRESS_NOCHUNK', 'WAKE_WALL', 'WAKE_SPIN', 'DBG_NOSORT', 'COLR', 'NOPINCH', 'BOUND_OFF', 'SWEEP_OFF', 'COVER_OFF', 'SHOT_OFF', 'WAKE_OFF', 'REFUND_OFF', 'HP_WATCH', 'HP_F', 'PIN_H', 'PIN_V', 'PIN_L', 'PIN_PUSH', 'PIN_RELAX', 'PIN_DBG', 'PIN_NOREST', 'PIN_X', 'PIN_FINE', 'NOSHOCK', 'DT2', 'NOSUP', 'HEAPDBG2', 'HEAPDBG', 'HEAPGRID', 'CREEP_N', 'CHAINDBG', 'CHNOSHOCK', 'CHNOCRUSH', 'HTHROW_ALL'].filter(k => process.env[k]).map(k => [k, process.env[k]])) });
+  }, { wasm, scenes, SUB: +(process.env.SF_SUB || 0), SAND_PUSH: process.env.SAND_PUSH || null, SAND_MAT: process.env.SAND_MAT || null, SAND_SUB: process.env.SAND_SUB || null, SAND_COL: process.env.SAND_COL || null, SAND_FALL: process.env.SAND_FALL || null, COMP_N: process.env.COMP_N || null, COMP_FLOOR: process.env.COMP_FLOOR || null, RELAX: process.env.RELAX || null, HNOSLEEP: process.env.HNOSLEEP || null, HBOX: process.env.HBOX || null, HNOCRUSH: process.env.HNOCRUSH || null, HNORED: process.env.HNORED || null, HONLY: process.env.HONLY || null, HPDYN: process.env.HPDYN || null, HRANDOM: process.env.HRANDOM || null, HBIG: process.env.HBIG || null, KN: Object.fromEntries(['STUMP_PIECES', 'STUMP_TILT', 'STUMP_OP', 'DBG', 'STRESS_SEED', 'STRESS_N', 'STRESS_F', 'STRESS_WATCH', 'STRESS_NORED', 'STRESS_NOCHUNK', 'WAKE_WALL', 'WAKE_SPIN', 'DBG_NOSORT', 'COLR', 'NOPINCH', 'SP_BH', 'SP_PH', 'BOUND_OFF', 'SWEEP_OFF', 'COVER_OFF', 'SHOT_OFF', 'WAKE_OFF', 'REFUND_OFF', 'HP_WATCH', 'HP_F', 'PIN_H', 'PIN_V', 'PIN_L', 'PIN_PUSH', 'PIN_RELAX', 'PIN_DBG', 'PIN_NOREST', 'PIN_X', 'PIN_FINE', 'NOSHOCK', 'DT2', 'NOSUP', 'HEAPDBG2', 'HEAPDBG', 'HEAPGRID', 'CREEP_N', 'CHAINDBG', 'CHNOSHOCK', 'CHNOCRUSH', 'HTHROW_ALL'].filter(k => process.env[k]).map(k => [k, process.env[k]])) });
   let fail = 0;
   for (const [k, v] of Object.entries(res)) { console.log((v.ok ? 'PASS ' : 'FAIL ') + k + ' ' + JSON.stringify(v)); if (!v.ok) fail++; }
   // the results for docs/STATUS.md (tools/status.py): full runs only (a run of a few scenes is not the state)

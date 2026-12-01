@@ -1771,7 +1771,12 @@ fn pinch_add(i: u32, n: vec3f, j: f32, heavy: f32, rad: f32, mat: u32, mover: f3
   let o = P.o_pinch + i * 8u;
   let tot = f32(ld(o + 3u)) / PINCH_FX; if (tot <= 0.0) { return; }
   let net = vec3f(f32(bitcast<i32>(ld(o))), f32(bitcast<i32>(ld(o + 1u))), f32(bitcast<i32>(ld(o + 2u)))) / PINCH_FX;
-  let squeeze = 0.5 * max(tot - length(net), 0.0);
+  var squeeze = 0.5 * max(tot - length(net), 0.0);
+  // (a sleeping piece is held as fixed, and what holds it gives back whatever presses it down: that is never solved
+  // while it sleeps, so nothing cancelled on it and it read as not squeezed, whatever stood on it. Lab qchimney,
+  // 1 Dec: a 9 kg piece asleep under the chimney's 111 t shaft took 33,014 N s a step and the chimney stood on it.
+  // For a sleeper the downward part of what moving bodies put on it is squeeze too. GPU test sleepprop.)
+  if (asleep(i)) { squeeze += max(-net.y, 0.0); }
   let im = B(i, F_P).w;
   if (bitcast<f32>(ld(o + 4u)) * im < P.crush_ratio) { return; }
   // (pressed by something that moves and is at least twice its mass. With the static world alone counting, a
