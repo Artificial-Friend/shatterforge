@@ -74,8 +74,7 @@ each; `lab-results/r30`). docs/STATUS.md has every row.
 - Step times of this pass were 14 to 21% above the pass before it; 150 frames of lab `collapse` on the builds of
   25 November, 44e9460 and now, back to back and twice, differ by less than two runs of one build (medians 1,475
   to 1,568 ms a step, software GPU): it was the machine. For KI-2 this settles nothing: it needs a real GPU.
-- Still open and not worked on: KI-7, KI-8, KI-12, KI-16. **Not published**: the page in the artifact is the
-  build of 25 November, because the numbers above are not all good.
+- Still open and not worked on: KI-7, KI-8, KI-12, KI-16. **Published on 1 December at the reporter's request** (the artifact's version 9, commit afe2500), with the failures above known, so that KI-1 to KI-3 can be checked on the reporter's machine and benchmark reports (K, J, Copy) taken. Nothing here is "confirmed" until then.
 
 ## Closed before 24 November
 
