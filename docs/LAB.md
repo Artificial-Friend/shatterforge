@@ -1665,3 +1665,20 @@ why the weight is not one was not looked at; `big` lists it). `big,touch` over 1
 
 **Not published.** The numbers are not all good: `qmill` and `qroofball` are below their limits where the build
 before met them, and `qchimney`, `qoffice`, `complex` and `benchball` fail as before.
+
+### 1 December, the last: the jump check corrected; step times on three builds
+
+**"Pieces moving further than their speed allows", row by row.** The check lets a drawn shape move 0.25 m plus
+two steps of the speed it read. All 11 rows of `qchimney` are shapes of bodies made at frame 539 by the break of
+a part going 0.32 m a frame: at frame 540 they go on 0.28 to 0.35 m the same way and read 0, since a new body's
+speed is not read back on its first frames. Three of `qoffice`'s 4 (a body made at frame 53, reading 0, 0, 0.16
+after 6.48 m/s) are the same. The check now takes, for a body made in the last 4 frames, the fastest speed its
+shape read over those frames (`game/lab/lab.js`, next to the check). Rerun on the same build, software GPU:
+`qchimney` 11 before, 0 now (it fails on "settled by 15 s" only: roof down 10 m); `qoffice` 4 before, 1 now: a
+shape that went 0.53 m in a frame, which the speed before does not allow either. That one is a jump and is open.
+
+**Step times, the same 150 frames of lab `collapse` on three builds, back to back, twice** (software GPU; GPU ms
+a step, median): the build of 25 November 1,568 and 1,557; build 44e9460 1,475 and 1,567; the current build 1,505
+and 1,564. The builds differ by less than one build's two runs do (up to 6%). The 14 to 21% between the last two
+passes was the machine, not the build. This says nothing about a real GPU, and nothing about the later part of a
+collapse, where the builds differ in what is awake.

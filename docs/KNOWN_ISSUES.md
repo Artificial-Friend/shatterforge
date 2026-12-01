@@ -63,16 +63,17 @@ each; `lab-results/r30`). docs/STATUS.md has every row.
     where it was at 25 s, not where it stops. Traced at 25 s: the ball is going down in stops and starts (nearly
     stopped on a 29 t part at 14.5 m, then down again at 0.48 m/s); it is not hung.
 - Fail, as before or better:
-  - lab `qchimney` (KI-17): the roof goes down 10 m again (0.01 m before); 11 pieces moving further than their
-    speed allows, not settled by 15 s.
-  - lab `qoffice` (KI-10): 4 pieces moving further than their speed allows, 1 piece and 9 crumbs thrown up, 1
+  - lab `qchimney` (KI-17): the roof goes down 10 m again (0.01 m before); not settled by 15 s. Its 11 pieces
+    moving further than their speed allows were the lab's check (corrected; 0 on the rerun).
+  - lab `qoffice` (KI-10): 4 pieces moving further than their speed allows (1 with the lab's check corrected), 1 piece and 9 crumbs thrown up, 1
     energy gain (5, 1, 9, 2 before).
   - lab `complex` (KI-10): roof fall 2.75 m (limit 3), 1 energy gain; 2.54 m and 3 on 19 November, its last run.
   - `play_check benchball` (KI-9): the ball went 27.87 m by 25 s (25.14 m before) and is still going down then
     (25.2 m up at 20 s, 19 m at 25 s); it bore on nothing for at most 0.25 s (7.25 s before: the hang is gone in
     this run). New in this run: the page says "budget", 430 pieces removed over the "Debris kept at once" limit.
-- Step times of this pass are 14 to 21% above the pass before it in `qmill`, `qoffice` and `qroofball`; the
-  container restarted between the two, so this is not yet a measurement of the build.
+- Step times of this pass were 14 to 21% above the pass before it; 150 frames of lab `collapse` on the builds of
+  25 November, 44e9460 and now, back to back and twice, differ by less than two runs of one build (medians 1,475
+  to 1,568 ms a step, software GPU): it was the machine. For KI-2 this settles nothing: it needs a real GPU.
 - Still open and not worked on: KI-7, KI-8, KI-12, KI-16. **Not published**: the page in the artifact is the
   build of 25 November, because the numbers above are not all good.
 
