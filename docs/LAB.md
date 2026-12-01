@@ -1635,7 +1635,7 @@ the view on; the rubble lies under the frame.
 | lab `qroofball` | 33.75 m, 2 energy gains | 29.22 m (limit 30), 2 energy gains |
 | play benchball | 25.14 m, bore on nothing 7.25 s | 27.87 m, 0.25 s, "budget" (430 pieces removed over the debris limit) |
 | lab `complex` | not run (19 Nov: roof fall 2.54 m, 3 energy gains) | roof fall 2.75 m (limit 3), 1 energy gain, settled 8.7 s |
-| the other 10 Quarter scenarios, `complexstand`, `complexcol`, `complexroom`, `keystone`, lab `ball` | pass | pass |
+| the other 11 Quarter scenarios, `complexstand`, `complexcol`, `complexroom`, `keystone`, lab `ball` | pass | pass |
 
 **The lab repeats.** `qmill` run again to frame 640 gave the same awake bodies, awake crumbs, contacts, breaks and
 structure jobs at every tenth frame from 300 to 630 as the pass's run. A difference between two builds in the lab
@@ -1655,8 +1655,8 @@ floor by floor in stops and starts, so "how far by 25 s" is where it was at 25 s
 any change (33.75 m, then 29.22 m in the lab; 25.14 m, then 27.87 m on the page). The 30 m limit was met on the
 build before partly by timing. The limit is not changed here.
 
-**The trace's options, as found.** `ball` takes only bodies thrown as balls: not the weight of `qroofball` (an
-empty trace; use `big`). `big,touch` over 120 frames of `qroofball` crashed the page; 12 frames work.
+**The trace's options, as found.** `ball` gave an empty trace in `qroofball` (it lists the bodies marked heavy;
+why the weight is not one was not looked at; `big` lists it). `big,touch` over 120 frames of `qroofball` crashed the page; 12 frames work.
 
 **Not published.** The numbers are not all good: `qmill` and `qroofball` are below their limits where the build
 before met them, and `qchimney`, `qoffice`, `complex` and `benchball` fail as before.
