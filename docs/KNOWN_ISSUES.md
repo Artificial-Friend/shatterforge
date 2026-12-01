@@ -30,7 +30,7 @@ reported or found until the reporter confirms it gone on their machine.
 | KI-14 | Lab `collapse` is not settled by 10 s: every piece is asleep at 8.7 s, 21 crumbs are awake at 9.2 s, 3 at 9.3 to 9.7 s, 1 of 21,120 at 10.0 s. On the build of 25 Nov it settled at 9.83 s | found 30 Nov | A crumb lodged by a piece that still moves may fall asleep only 2 s after the last piece near it has (the rule for a crumb flipping between two places, at quarter rate), and a 0.05 m3 piece rocks 4 to 6 mm until 8.5 s (KI-3 (3)). The limit has 0.17 s of margin on the old build. Not tried: stopping the piece's rocking. The limit is not loosened. 1 December: the cause was not the crumbs. A 130 t part was woken by a 923 kg piece sliding off it (KI-3 (3)); with that wake gone the collapse settles at 7.72 s (pass: 7.7 s), 0 energy gains | lab `collapse`, settled by 10; GPU test `lightwake` | fixed here (a fault of the solver alone; the limit was not touched) |
 | KI-15 | The checks of the player's path stood still for ever with no GPU (`play_check nogpu`) | found 30 Nov | The check's own 5 s wait, added that day, used a device that is not there. A fault of the check, not of the page | `play_check nogpu` itself | fixed |
 | KI-16 | When one of two heavy parts lying on each other falls asleep, the other is pressed into what is under it: lab `collapse`, frames 336 to 354, a 296 t part asleep on a 130 t part, the lower pressed 2.2 cm down (2.835 to 2.813 m) | found 1 Dec | A sleeping body is a wall in the step; the awake one takes the whole correction of their overlap. A body may fall asleep on its own after twice the rest time while what it touches still moves (`uf_sleep`). Not tried: letting it sleep alone only when what it touches is at rest | none: no GPU scene reproduces it yet | open |
-| KI-17 | The chimney with its foot blown out on one side stands (lab `qchimney`: roof down 0.01 m, limit 10; 12.75 m on every build before 1 December) | found 1 Dec; caused by this round's wake rule (KI-3 (3)) | The 111 t shaft and the 10 t ring under it rest on loose pieces of 9 to 64 kg that have fallen asleep: asleep, a piece is a wall and is never crushed (`pinch` looks at moving bodies only); one 9 kg piece carried the shaft's whole weight (impulse 33,014 N s a step, the awake pieces beside it 200 to 1,100). Before the wake rule something woke those pieces again (the first, an 881 kg piece at frame 171; what woke it was not found) and awake they were crushed (79 in the run): the chimney fell by that accident, not by a rule | lab `qchimney`, roof fall | open: blocks publishing |
+| KI-17 | The chimney with its foot blown out on one side stands (lab `qchimney`: roof down 0.01 m, limit 10; 12.75 m on every build before 1 December) | found 1 Dec; caused by this round's wake rule (KI-3 (3)) | The 111 t shaft and the 10 t ring under it rest on loose pieces of 9 to 64 kg that have fallen asleep: asleep, a piece is a wall and is never crushed (`pinch` looks at moving bodies only); one 9 kg piece carried the shaft's whole weight (impulse 33,014 N s a step, the awake pieces beside it 200 to 1,100). Before the wake rule something woke those pieces again (the first, an 881 kg piece at frame 171; what woke it was not found) and awake they were crushed (79 in the run): the chimney fell by that accident, not by a rule Tried on 1 December (commit c09a5a3): in `pinch`, for a sleeping piece the downward part of what moving bodies put on it counts as squeeze. GPU scene `sleepprop`: a 518 t block let go on a sleeping 238 kg masonry cube stood on it before (block at 3.5 m), crushes it now (frame 1, block at 3.0 m); a sleeping 4,800 kg concrete pad that can bear it is not crushed. Lab `qchimney`, 900 frames: the chimney topples again, roof down 10 m at 15 s (the limit is 10: met with no margin), 11 crushed (79 with the wake rule off, 12.75 m), and it fails on 11 pieces moving further than their speed allows and on not being settled by 15 s (bodies asleep at 14.7 s, 2 crumbs awake at 15 s), as it did before this round (KI-10) | GPU `sleepprop`; lab `qchimney`, roof fall | topples again; not closed: no margin, and the scenario still fails |
 
 ## KI-1, KI-2, KI-3: what was found on 30 November
 
@@ -48,15 +48,32 @@ The working, with every number, is docs/LAB.md, "30 November". In short:
   `play_check still` counts shape and size changes of everything loose, frame by frame; it found none. Crumbs
   woken together under a still part, and a small piece rocking, were found in the lab's collapse instead.
 
-State on 1 December, on the build of commit 44e9460 (software GPU; docs/STATUS.md has every row; one run each):
+State on 1 December, on the build of commit c09a5a3 (the build with the change of KI-17; software GPU, one run
+each; `lab-results/r30`). docs/STATUS.md has every row.
 
-- Pass: the engine's 113 native tests; the GPU suite, 57 scenes; `play_check` blast, hz144, bend (busy until
-  24.8 s, nothing waiting), still (17.3 s), low, noworker, tiny, nogpu, nocreate, lost, benchk; lab `collapse`
-  (settled at 7.7 s), `ball`, and 12 of the Quarter's 15 scenarios.
-- Fail: lab `qchimney` (KI-17, new and caused by this round), `qoffice` (KI-10), `qroofball` (2 energy gains,
-  KI-7; it went 33.75 m); `play_check benchball` (KI-9: hung 7.25 s, 25.14 m).
+- Pass: the engine's 113 native tests; the GPU suite, 58 scenes; `play_check` blast, hz144, bend (busy until
+  24.7 s, nothing waiting), still (14.3 s), low, noworker, tiny, nogpu, nocreate, lost, benchk; lab `collapse`
+  (settled at 7.5 s), `ball`, `complexstand`, `complexcol`, `complexroom`, `keystone`, and 11 of the Quarter's 15
+  scenarios (12 on the build before, 44e9460).
+- Fail, and moved the wrong way against the build before (44e9460):
+  - lab `qmill`: not settled by 15 s (13.4 s before). 10 bodies were awake at 9.7 s, then 25 to 42 from 10 s to
+    12.8 s, all asleep at 14.5 s, 38 crumbs still awake at 15 s. What woke them at 10 s is being traced.
+  - lab `qroofball`: the ball went 29.22 m by 25 s (limit 30; 33.75 m before), 2 energy gains on both builds
+    (KI-7). It is not at rest at 25 s on either build (145 bodies awake, parts still breaking), so the depth is
+    where it was at 25 s, not where it stops.
+- Fail, as before or better:
+  - lab `qchimney` (KI-17): the roof goes down 10 m again (0.01 m before); 11 pieces moving further than their
+    speed allows, not settled by 15 s.
+  - lab `qoffice` (KI-10): 4 pieces moving further than their speed allows, 1 piece and 9 crumbs thrown up, 1
+    energy gain (5, 1, 9, 2 before).
+  - lab `complex` (KI-10): roof fall 2.75 m (limit 3), 1 energy gain; 2.54 m and 3 on 19 November, its last run.
+  - `play_check benchball` (KI-9): the ball went 27.87 m by 25 s (25.14 m before) and is still going down then
+    (25.2 m up at 20 s, 19 m at 25 s); it bore on nothing for at most 0.25 s (7.25 s before: the hang is gone in
+    this run). New in this run: the page says "budget", 430 pieces removed over the "Debris kept at once" limit.
+- Step times of this pass are 14 to 21% above the pass before it in `qmill`, `qoffice` and `qroofball`; the
+  container restarted between the two, so this is not yet a measurement of the build.
 - Still open and not worked on: KI-7, KI-8, KI-12, KI-16. **Not published**: the page in the artifact is the
-  build of 25 November, because the numbers above are not all good and KI-17 is a fault a player would see.
+  build of 25 November, because the numbers above are not all good.
 
 ## Closed before 24 November
 

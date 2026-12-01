@@ -634,7 +634,7 @@ Pairs beyond `maxPairs` are lost, and a lost ground pair lets a piece fall throu
   piece takes the whole weight (33,014 N s a step) and `pinch` does not look at it, since it does not move. The roof
   goes down 0.01 m (limit 10). Until the wake rule of 1 December (below) the pieces were woken again and crushed
   awake, 79 of them, and the chimney fell 12.75 m; what woke them was not found (the first is an 881 kg piece at
-  frame 171). Not tried yet: the squeeze test for a sleeping piece under a moving one. docs/KNOWN_ISSUES.md, KI-17.
+  frame 171). Tried on 1 December (commit c09a5a3; scene `sleepprop`): for a sleeping piece `pinch` counts the downward part of what moving bodies put on it as squeeze. The chimney topples again (roof down 10 m at 15 s, 11 crushed); the suite is 58 of 58. What the pass on it showed, and what it made worse (`qmill` settles later, `qroofball` goes 29.22 m), is in docs/KNOWN_ISSUES.md, the state of 1 December and KI-17.
 - **One of two heavy parts falls asleep and the other is pressed down** (1 December; lab `collapse`, frames 336 to
   354: a 296 t part asleep on a 130 t part, the lower one 2.2 cm down in 18 frames, while both were awake it had
   crept 6 mm up). The sleeper is a wall and the awake one takes all of the overlap's correction. `uf_sleep` lets a
