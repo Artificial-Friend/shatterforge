@@ -113,17 +113,20 @@ pub struct Sim {
     /// time since the last structure check (s): joints loaded near their strength wear for that long (see
     /// `wear_joints`); 0 = no wear (the tests' checks)
     pub struct_dt: f32,
-    /// nothing wears (see `wear_joints`): joints fail only at their strength. The demo game plays with this on
-    /// since 7 Dec (docs/FIX_GUIDE.md, fault 1). With wear every cut building was a slow fuse: at rest, then a joint
-    /// worn through seconds later, its load on to the next, at rest again. The reporter's video of 7 Dec: 878 to
-    /// 909 failed joints over 23 s after the last cut, "bending, then static again". Native,
-    /// quarter::tests::a_cut_building_rests, 11 cases, busy after the first rest: with wear up to 57.6 s (villa,
-    /// 3 columns out: at rest after 1.6 s, busy until 59.2 s); without, 0 s in all 11. What it costs: a building
-    /// can stand at 99.9% of its strength (6 of the 11), as before 18 Nov (docs/LAB.md, "Floating"). Two faster
-    /// wears were measured and not taken: 8 times faster, 3 of 11 still busy 0.5 to 12.5 s after their rest;
-    /// failing in the check that finds the joint over its share, worse (office, 6 columns out: busy until 73.9 s,
-    /// cracked joints found over their share again and again).
+    /// nothing wears (see `wear_joints`): joints fail only at their strength. For measuring, not for play: on
+    /// 7 Dec the Quarter was tried with it, and its cut buildings rested once (11 of 11 cases of
+    /// `quarter::tests::a_cut_building_rests`), but 6 of the 11 stood at 0.999 of their strength, and on the page
+    /// the glass house with four columns cut fell 0.3 m where it had fallen over 1 m, and the chimney 3.57 m for
+    /// 10 m (lab qglass, qchimney, software GPU).
     pub no_wear: bool,
+    /// how fast a joint above its sustained share wears, a second (`WEAR_RATE`); the floor follows `WEAR_MAX_S`
+    pub wear_rate: f32,
+    /// A structure with nothing moving and nothing failing does not wait for its wear: after `WEAR_QUIET` such
+    /// steps, the wear of the step is the time to the next wearing joint's softening step or failure, not the
+    /// clock's (see `wear_joints`). Off: wear follows the clock alone, as from 18 Nov to 7 Dec.
+    pub wear_jump: bool,
+    /// structure steps in a row with nothing moving and nothing failing (for `wear_jump`)
+    pub wear_quiet: u32,
     /// the standing structure stepped as a dynamic model (structure::Dyn, docs/DYNAMIC.md): a structure step that
     /// comes with the time since the last one (`struct_dt`) is a dynamic step of that long, `DYN_MAX_DT` at most
     pub dynamic: bool,
@@ -237,6 +240,11 @@ const WEAR_MAX_S: f32 = 8.0;
 const WEAR_FLOOR: f32 = 1.0 / (WEAR_RATE * WEAR_MAX_S);
 /// The steps in which a wearing joint softens on its way to failing (structure.rs, the link's stiffness: 1 - 0.6 x wear).
 const WEAR_STEPS: u32 = 4;
+/// Structure steps in a row with nothing moving and nothing failing before the wear skips to its next event
+/// (`Sim::wear_jump`). At 1, the step after a joint wore through skipped again before the structure had moved
+/// under the change, and the outcome was another: the office with 6 columns out lost 3,255 joints where it loses
+/// 76 with wear on the clock. At 3 it loses the 76 (quarter::tests::a_cut_building_rests, 7 Dec).
+const WEAR_QUIET: u32 = 3;
 /// crumbs kept as bodies per impacts call (the rest of the crushed material goes as dust)
 const CRUMB_KEEP: usize = 256;
 /// how deep a section that gives way is crushed before what is beyond it moves freely (m)
@@ -356,7 +364,7 @@ impl Sim {
     pub fn from_bricks(b: Bricks, tiles: Tiles) -> Self {
         let n = tiles.count();
         let mut g = Sim { b, rest: Vec::new(), rest_applied: 0.0, side_failed: 0, panel_ratio: 0.0, cracked_total: 0, warm: Default::default(), last_iterations: 0, tiles, active: vec![true; (tiles.n * tiles.n) as usize], tile_ratio: vec![0.0; (tiles.n * tiles.n) as usize], chunks: (0..n).map(|_| Mesh::default()).collect(),
-                           out: Vec::new(), piece_out: Vec::new(), no_wear: false, loose_pending: false, last_detached: 0, dirty: (0, n as i32 - 1), pieces: Vec::new(), max_ratio: 0.0, failed_total: 0, inp: Vec::new(), piece_ratio: 0.0, piece_info: [0.0; 4], dbg: Vec::new(), caps: Vec::new(), dust: 0, mesh: true, cut_dbg: [0.0; 6], crumb_keep: CRUMB_KEEP, rubble_keep: RUBBLE_KEEP, crush_depth: CRUSH_DEPTH, spill_on: false, spill: Vec::new(), view_bend: false, view_vel: Vec::new(), kicks: Vec::new(), motion: [0.0; 12], motion_cells: Vec::new(), punch_out: Vec::new(), struct_dt: 0.0, rest_fresh: false, rest_kept: Vec::new(), dynamic: false, dynst: Default::default(), moving: false, dyn_speed: 0.0, dyn_its: 0, dyn_kinetic: 0.0, dyn_left: 0, dyn_cut: 0, dyn_capped: false, view: Default::default(), view_want: false, view_out: Vec::new(), view_in: Vec::new(), view_bricks: Vec::new(), view_chunks: Vec::new(), wearing: 0, wearing_at: Vec::new(), worn_total: 0, last_failed: Vec::new(), dup_bricks: 0, spill_why: [0; 4], spill_mat: [0; 8], spill_single: 0, masonry_parts: false, inner_wear: Default::default(), joint_wear: Default::default(), frac_made: 0, frac_max: FRAC_MAX, plans: Default::default(), plan_todo: Vec::new(), plan_out: Vec::new(), snapped: Default::default() };
+                           out: Vec::new(), piece_out: Vec::new(), no_wear: false, wear_rate: WEAR_RATE, wear_jump: true, wear_quiet: 0, loose_pending: false, last_detached: 0, dirty: (0, n as i32 - 1), pieces: Vec::new(), max_ratio: 0.0, failed_total: 0, inp: Vec::new(), piece_ratio: 0.0, piece_info: [0.0; 4], dbg: Vec::new(), caps: Vec::new(), dust: 0, mesh: true, cut_dbg: [0.0; 6], crumb_keep: CRUMB_KEEP, rubble_keep: RUBBLE_KEEP, crush_depth: CRUSH_DEPTH, spill_on: false, spill: Vec::new(), view_bend: false, view_vel: Vec::new(), kicks: Vec::new(), motion: [0.0; 12], motion_cells: Vec::new(), punch_out: Vec::new(), struct_dt: 0.0, rest_fresh: false, rest_kept: Vec::new(), dynamic: false, dynst: Default::default(), moving: false, dyn_speed: 0.0, dyn_its: 0, dyn_kinetic: 0.0, dyn_left: 0, dyn_cut: 0, dyn_capped: false, view: Default::default(), view_want: false, view_out: Vec::new(), view_in: Vec::new(), view_bricks: Vec::new(), view_chunks: Vec::new(), wearing: 0, wearing_at: Vec::new(), worn_total: 0, last_failed: Vec::new(), dup_bricks: 0, spill_why: [0; 4], spill_mat: [0; 8], spill_single: 0, masonry_parts: false, inner_wear: Default::default(), joint_wear: Default::default(), frac_made: 0, frac_max: FRAC_MAX, plans: Default::default(), plan_todo: Vec::new(), plan_out: Vec::new(), snapped: Default::default() };
         for k in 0..n as i32 { g.remesh(k); }
         g.loose_pending = (0..g.b.len()).any(|i| g.b.flags[i] & crate::brick::F_LOOSE != 0);
         g
@@ -1000,7 +1008,14 @@ impl Sim {
     /// (see `structure::spring`), so its load moves to its neighbours. Each material has its own share (`sustained`:
     /// steel does not wear). Sim time is compressed (real creep rupture takes hours): concrete at 90% wears through
     /// in about 2 s, and nothing wears for longer than 8 s (`WEAR_MAX_S`, since 30 Nov; at 80% it was 17 s, just over
-    /// the threshold minutes). A wearing joint softens in `WEAR_STEPS` steps. At 0.5 /s, the lab's nibble scenario, its ground storey eaten
+    /// the threshold minutes). A wearing joint softens in `WEAR_STEPS` steps.
+    /// The waiting is skipped (`wear_jump`, 7 Dec): while the structure moves or fails, wear follows the clock;
+    /// once it has been quiet for `WEAR_QUIET` steps, the step's wear is the time to the next softening step or
+    /// failure of any wearing joint, so the same joints wear in the same order without the building standing
+    /// still for up to 8 s between them. The reporter's video of 7 Dec: "bending, then static again", the market
+    /// hall at rest for 15 s and then down. Measured on 11 cut buildings: the same joints failed in 10 (the villa
+    /// with 3 columns out: 1,515 for 1,373, down either way), and the longest wait at rest between two spells of
+    /// work fell from 0.5 to 7.8 s (10 of the 11) to 0.1 s. At 0.5 /s, the lab's nibble scenario, its ground storey eaten
     /// to the core, wore through 2 joints. A building left near its limit then cracks and comes down progressively instead
     /// of standing unchanged until one more cut fails it all at once.
     fn wear_joints(&mut self, a: &mut structure::Analysis) {
@@ -1013,6 +1028,29 @@ impl Sim {
         // (a yielding joint is at its strength because it yields, and its turning is counted against its ductility:
         // it does not wear as well)
         let yielded: crate::Set<u32> = a.yielded.iter().copied().collect();
+        if self.moving || !a.failed.is_empty() || !a.cracks.is_empty() { self.wear_quiet = 0; } else { self.wear_quiet += 1; }
+        let dt = if self.wear_jump && self.wear_quiet >= WEAR_QUIET {
+            let mut t = f32::MAX;
+            for &(j, r) in &a.ratios {
+                if r < SUSTAINED || r >= 1.0 || beds.contains(&j) || yielded.contains(&j) { continue; }
+                let ju = j as usize;
+                if ju >= self.b.jdmg.len() || self.b.ja[ju] == NONE { continue; }
+                let s0 = sustained(self.b.mat[self.b.ja[ju] as usize]).min(sustained(self.b.mat[self.b.jb[ju] as usize]));
+                if r < s0 { continue; }
+                let x = (r - s0) / (1.0 - s0);
+                let w = self.joint_wear.get(&j).copied().unwrap_or(0.0);
+                // (to its next softening step, or its failure)
+                let next = (((w * WEAR_STEPS as f32) as u32 + 1) as f32 / WEAR_STEPS as f32).min(1.0);
+                t = t.min((next - w) / (self.wear_rate * (x * x).max(WEAR_FLOOR)));
+            }
+            for &(i, ax, at, r) in &a.inner {
+                let s0 = sustained(self.b.mat[i as usize]);
+                if r < s0 { continue; }
+                let x = (r - s0) / (1.0 - s0);
+                t = t.min((1.0 - self.inner_wear.get(&(i, ax as u8, at)).copied().unwrap_or(0.0)) / (self.wear_rate * (x * x).max(WEAR_FLOOR)));
+            }
+            if t < f32::MAX { self.wear_quiet = 0; dt.max(t * 1.0001 + 1e-6) } else { dt }
+        } else { dt };
         for &(j, r) in &a.ratios {
             if r < SUSTAINED || r >= 1.0 || failing.contains(&j) || beds.contains(&j) || yielded.contains(&j) { continue; }
             let ju = j as usize;
@@ -1022,7 +1060,7 @@ impl Sim {
             self.wearing += 1; self.wearing_at.push(self.b.ja[ju]);
             let x = (r - s0) / (1.0 - s0);
             let d = self.b.jdmg[ju];
-            let wear = self.joint_wear.get(&j).copied().unwrap_or(0.0) + dt * WEAR_RATE * (x * x).max(WEAR_FLOOR);
+            let wear = self.joint_wear.get(&j).copied().unwrap_or(0.0) + dt * self.wear_rate * (x * x).max(WEAR_FLOOR);
             if wear >= 1.0 { self.b.jdmg[ju] = d & 1; self.joint_wear.remove(&j); a.failed.push((j, 1.0)); self.worn_total += 1; }
             else {
                 self.joint_wear.insert(j, wear);
@@ -1045,7 +1083,7 @@ impl Sim {
             self.wearing += 1; self.wearing_at.push(i);
             let x = (r - s0) / (1.0 - s0);
             let key = (i, ax as u8, at);
-            let w = self.inner_wear.get(&key).copied().unwrap_or(0.0) + dt * WEAR_RATE * (x * x).max(WEAR_FLOOR);
+            let w = self.inner_wear.get(&key).copied().unwrap_or(0.0) + dt * self.wear_rate * (x * x).max(WEAR_FLOOR);
             if w >= 1.0 { a.cracks.push(structure::Crack { brick: i, axis: ax, at, ratio: 1.0 }); self.worn_total += 1; } else { keep.insert(key, w); }
         }
         // (a face no longer loaded so far forgets its wear: the check sees the load as it is now)

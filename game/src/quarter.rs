@@ -88,10 +88,7 @@ pub fn build() -> Bricks {
 pub fn new() -> crate::sim::Sim {
     let b = build();
     let top = (0..b.len() as u32).filter(|&i| b.alive(i)).map(|i| b.tbox(i).max[1]).max().unwrap_or(0);
-    // (nothing wears in the game: see `Sim::no_wear`)
-    let mut g = crate::sim::Sim::from_bricks(b, crate::sim::Tiles { tile: pitch(), n: N, slices: top / crate::sim::BAND + 2 });
-    g.no_wear = true;
-    g
+    crate::sim::Sim::from_bricks(b, crate::sim::Tiles { tile: pitch(), n: N, slices: top / crate::sim::BAND + 2 })
 }
 /// Where the player starts: on the crossing south-east of the market hall, looking at it.
 pub fn start() -> crate::math::V3 { crate::math::v3(20.0, 0.26, -20.0) }
@@ -152,12 +149,12 @@ mod tests {
     // tenement was at rest after 100 s (wearing 1 to 9 joints at 0.75 to 0.97 of strength, the lot solved and its
     // view written again and again: 68 times in the 4 s after the villa first rested with one column out).
     //   cargo test --release -p sf-demo a_cut_building_rests -- --nocapture     (SF_WHAT=office SF_CUT=6 for one)
-    fn cut_and_watch(what: What, ncut: usize, verbose: bool) -> (f64, f64, usize, usize, usize, f64, std::string::String) {
+    fn cut_and_watch(what: What, ncut: usize, verbose: bool) -> (f64, f64, usize, usize, usize, f64, std::string::String, usize, usize) {
         use crate::math::v3;
         let (rad, dt) = (0.9f32, 1.0f32 / 30.0);
         let pl = layout().into_iter().find(|p| p.what == what).unwrap();
         let lot = lot_index(pl.lot) as usize;
-        let mut g = new(); g.dynamic = true; g.view_want = true; if std::env::var("SF_WEAR").is_ok() { g.no_wear = false; }
+        let mut g = new(); g.dynamic = true; g.view_want = true; match std::env::var("SF_WEAR").as_deref() { Ok("clock") => g.wear_jump = false, Ok("off") => g.no_wear = true, _ => {} }
         g.structure_step(64);
         g.view_in = g.view_out.clone(); g.view_apply(1.0, true);
         // the ground storey's columns and piers of this lot: slender bricks standing through 1.2 to 1.4 m
@@ -169,6 +166,8 @@ mod tests {
         for c in cols.iter().take(ncut) { for y in [0.9f32, 2.2] { g.blast(v3(c[0] as f32, y, c[2] as f32), rad); } }
         let (mut far, mut fast, mut first_rest, mut last_busy, mut solved_after, mut steps_after) = (0.0f64, 0.0f64, None, 0usize, 0usize, 0usize);
         let total = 3000usize;
+        // (the longest spell with nothing done that work followed: steps)
+        let (mut idle, mut gap) = (0usize, 0usize);
         for step in 0..total {
             g.struct_dt = dt; let n = g.structure_step(64);
             let wrote = g.view_out.len() > 2;
@@ -182,11 +181,12 @@ mod tests {
             if first_rest.is_none() && !mv && n == 0 && step > 4 { first_rest = Some(step); }
             if first_rest.is_some() { steps_after += 1; if its > 0 { solved_after += 1; } }
             if mv || n > 0 || its > 0 || wrote || g.wearing > 0 { last_busy = step; }
+            if mv || n > 0 || its > 0 || wrote { if first_rest.is_some() { gap = gap.max(idle); } idle = 0; } else { idle += 1; }
             if verbose && (step % 150 == 0 || n > 0) { std::println!("{step:4} moving {mv} its {its:3} failed {n:2} sag {:7.1} mm wearing {} worn {} pieces {} lot ratio {:.3}", disp * 1e3, g.wearing, g.worn_total, g.pieces.len(), g.tile_ratio.get(lot).copied().unwrap_or(0.0)); }
         }
-        let line = std::format!("{what:?}, {ncut} of {} columns out: furthest cell {:.0} mm, fastest {:.2} m/s; first at rest after {:.1} s; busy until {:.1} s; solved in {} of {} steps after its first rest; at the end {} joints failed, {} worn, {} pieces, lot at {:.3}",
-            cols.len(), far * 1e3, fast, first_rest.unwrap_or(total) as f32 * dt, last_busy as f32 * dt, solved_after, steps_after, g.failed_total, g.worn_total, g.pieces.len(), g.tile_ratio.get(lot).copied().unwrap_or(0.0));
-        (far, fast, last_busy, solved_after, steps_after, dt as f64, line)
+        let line = std::format!("{what:?}, {ncut} of {} columns out: furthest cell {:.0} mm, fastest {:.2} m/s; first at rest after {:.1} s; busy until {:.1} s; solved in {} of {} steps after its first rest; longest wait before more work {:.1} s; at the end {} joints failed, {} worn, {} pieces, lot at {:.3}",
+            cols.len(), far * 1e3, fast, first_rest.unwrap_or(total) as f32 * dt, last_busy as f32 * dt, solved_after, steps_after, gap as f32 * dt, g.failed_total, g.worn_total, g.pieces.len(), g.tile_ratio.get(lot).copied().unwrap_or(0.0));
+        (far, fast, last_busy, solved_after, steps_after, dt as f64, line, gap, g.failed_total as usize)
     }
     #[test] fn a_cut_building_rests() {
         let one = std::env::var("SF_WHAT").ok();
@@ -194,18 +194,24 @@ mod tests {
             Some(w) => { let what = match w { "hall" => What::MarketHall, "mill" => What::Mill, "tenement" => What::Tenement, "barn" => What::Barn, "glass" => What::GlassHouse, "villa" => What::Villa, _ => What::Office }; std::vec![(what, std::env::var("SF_CUT").ok().and_then(|v| v.parse().ok()).unwrap_or(3))] }
             None => std::vec![(What::Office, 1), (What::Office, 6), (What::Villa, 1), (What::Villa, 3), (What::MarketHall, 3), (What::MarketHall, 6), (What::Mill, 3), (What::GlassHouse, 3), (What::GlassHouse, 6), (What::Tenement, 6), (What::Barn, 6)],
         };
+        // (joints failed by the end with wear on the clock, SF_WEAR=clock, 7 Dec: what each case comes to)
+        let clock = [19usize, 76, 4, 1373, 117, 427, 393, 45, 39, 1553, 0];
         let mut bad = Vec::new();
-        for (what, ncut) in cases {
-            let (far, fast, last_busy, solved, after, dt, line) = cut_and_watch(what, ncut, one.is_some());
+        for (k, (what, ncut)) in cases.into_iter().enumerate() {
+            let (far, fast, last_busy, solved, after, dt, line, gap, failed) = cut_and_watch(what, ncut, one.is_some());
             std::println!("{line}");
             if far > crate::structure::DYN_FAR_MOVE + 1e-6 { bad.push(std::format!("{what:?} {ncut}: a cell {:.2} m from where it was built", far)); }
             if fast > 4.43 + 1e-3 { bad.push(std::format!("{what:?} {ncut}: a cell at {fast:.2} m/s")); }
             if last_busy as f64 * dt > 90.0 { bad.push(std::format!("{what:?} {ncut}: still busy at {:.0} s", last_busy as f64 * dt)); }
-            // (at rest means at rest: once the building has come to rest after the cut, it is not solved again.
-            // 7 Dec, the reporter's video: "bending, then static again", 23 s of it. With wear on (SF_WEAR=1) the
-            // 11 cases were solved in 5 to 268 steps after their first rest, busy up to 57.6 s after it; without, in
-            // 0 or 1 (the step that finds it at rest). The limit is 2.)
-            if solved > 2 { bad.push(std::format!("{what:?} {ncut}: at rest, then solved again in {solved} steps (busy until {:.1} s)", last_busy as f64 * dt)); }
+            // (a cut building works until it is done: it does not stand still and then work again. 7 Dec, the
+            // reporter's video: "bending, then static again", the market hall at rest for 15 s and then down. With
+            // wear on the clock (SF_WEAR=clock) the longest wait at rest before more work was 0.5 to 7.8 s in 10 of the 11
+            // cases; skipping the wait (`Sim::wear_jump`), 0.1 s. The limit is 0.5 s.)
+            if gap as f64 * dt > 0.5 { bad.push(std::format!("{what:?} {ncut}: at rest for {:.1} s, then more work (busy until {:.1} s)", gap as f64 * dt, last_busy as f64 * dt)); }
+            // (and it comes to what it came to with wear on the clock: without wear at all, SF_WEAR=off, these
+            // rested at once and 6 of the 11 stood at 0.999 of their strength, with 17, 44, 0, 9, 111, 423, 229, 43, 37, 1553, 0 joints failed.
+            // Within 15% or 3 joints.)
+            if one.is_none() && std::env::var("SF_WEAR").is_err() { let want = clock[k]; if (failed as f64 - want as f64).abs() > (0.15 * want as f64).max(3.0) { bad.push(std::format!("{what:?} {ncut}: {failed} joints failed, {want} with wear on the clock")); } }
             if after > 0 && 2 * solved > after { bad.push(std::format!("{what:?} {ncut}: solved in {solved} of {after} steps after its first rest")); }
         }
         assert!(bad.is_empty(), "{}", bad.join("; "));
