@@ -29,6 +29,11 @@ wasm = root / "target/wasm32-unknown-unknown/release/sf_demo.wasm"
 page = (root / "game/web/page.template.html").read_text()
 js = "".join((root / f).read_text() for f in SCRIPTS)
 page = page.replace("__WASM_B64__", base64.b64encode(wasm.read_bytes()).decode()).replace("__GPU_WORLD_JS__", (root / "engine/gpu/gpu_world.js").read_text()).replace("__JS__\n", js)
+# (the stamp of the build in the readout: the day, and the commit it was built on top of, so a recording says what it
+# is of; 7 Dec: nothing in a video told the build of 25 Nov from that of 1 Dec)
+import subprocess, datetime
+_c = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip() or "?"
+page = page.replace("__BUILD__", datetime.date.today().strftime("%-d %b") + ", after " + _c)
 out = root / "dist/tower.html"
 out.write_text(page)
 print(f"{out} ({len(page) // 1024} KB)")

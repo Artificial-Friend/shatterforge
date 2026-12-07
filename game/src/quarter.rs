@@ -88,7 +88,10 @@ pub fn build() -> Bricks {
 pub fn new() -> crate::sim::Sim {
     let b = build();
     let top = (0..b.len() as u32).filter(|&i| b.alive(i)).map(|i| b.tbox(i).max[1]).max().unwrap_or(0);
-    crate::sim::Sim::from_bricks(b, crate::sim::Tiles { tile: pitch(), n: N, slices: top / crate::sim::BAND + 2 })
+    // (nothing wears in the game: see `Sim::no_wear`)
+    let mut g = crate::sim::Sim::from_bricks(b, crate::sim::Tiles { tile: pitch(), n: N, slices: top / crate::sim::BAND + 2 });
+    g.no_wear = true;
+    g
 }
 /// Where the player starts: on the crossing south-east of the market hall, looking at it.
 pub fn start() -> crate::math::V3 { crate::math::v3(20.0, 0.26, -20.0) }
@@ -154,7 +157,7 @@ mod tests {
         let (rad, dt) = (0.9f32, 1.0f32 / 30.0);
         let pl = layout().into_iter().find(|p| p.what == what).unwrap();
         let lot = lot_index(pl.lot) as usize;
-        let mut g = new(); g.dynamic = true; g.view_want = true;
+        let mut g = new(); g.dynamic = true; g.view_want = true; if std::env::var("SF_WEAR").is_ok() { g.no_wear = false; }
         g.structure_step(64);
         g.view_in = g.view_out.clone(); g.view_apply(1.0, true);
         // the ground storey's columns and piers of this lot: slender bricks standing through 1.2 to 1.4 m
@@ -198,6 +201,11 @@ mod tests {
             if far > crate::structure::DYN_FAR_MOVE + 1e-6 { bad.push(std::format!("{what:?} {ncut}: a cell {:.2} m from where it was built", far)); }
             if fast > 4.43 + 1e-3 { bad.push(std::format!("{what:?} {ncut}: a cell at {fast:.2} m/s")); }
             if last_busy as f64 * dt > 90.0 { bad.push(std::format!("{what:?} {ncut}: still busy at {:.0} s", last_busy as f64 * dt)); }
+            // (at rest means at rest: once the building has come to rest after the cut, it is not solved again.
+            // 7 Dec, the reporter's video: "bending, then static again", 23 s of it. With wear on (SF_WEAR=1) the
+            // 11 cases were solved in 5 to 268 steps after their first rest, busy up to 57.6 s after it; without, in
+            // 0 or 1 (the step that finds it at rest). The limit is 2.)
+            if solved > 2 { bad.push(std::format!("{what:?} {ncut}: at rest, then solved again in {solved} steps (busy until {:.1} s)", last_busy as f64 * dt)); }
             if after > 0 && 2 * solved > after { bad.push(std::format!("{what:?} {ncut}: solved in {solved} of {after} steps after its first rest")); }
         }
         assert!(bad.is_empty(), "{}", bad.join("; "));

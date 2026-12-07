@@ -113,6 +113,17 @@ pub struct Sim {
     /// time since the last structure check (s): joints loaded near their strength wear for that long (see
     /// `wear_joints`); 0 = no wear (the tests' checks)
     pub struct_dt: f32,
+    /// nothing wears (see `wear_joints`): joints fail only at their strength. The demo game plays with this on
+    /// since 7 Dec (docs/FIX_GUIDE.md, fault 1). With wear every cut building was a slow fuse: at rest, then a joint
+    /// worn through seconds later, its load on to the next, at rest again. The reporter's video of 7 Dec: 878 to
+    /// 909 failed joints over 23 s after the last cut, "bending, then static again". Native,
+    /// quarter::tests::a_cut_building_rests, 11 cases, busy after the first rest: with wear up to 57.6 s (villa,
+    /// 3 columns out: at rest after 1.6 s, busy until 59.2 s); without, 0 s in all 11. What it costs: a building
+    /// can stand at 99.9% of its strength (6 of the 11), as before 18 Nov (docs/LAB.md, "Floating"). Two faster
+    /// wears were measured and not taken: 8 times faster, 3 of 11 still busy 0.5 to 12.5 s after their rest;
+    /// failing in the check that finds the joint over its share, worse (office, 6 columns out: busy until 73.9 s,
+    /// cracked joints found over their share again and again).
+    pub no_wear: bool,
     /// the standing structure stepped as a dynamic model (structure::Dyn, docs/DYNAMIC.md): a structure step that
     /// comes with the time since the last one (`struct_dt`) is a dynamic step of that long, `DYN_MAX_DT` at most
     pub dynamic: bool,
@@ -345,7 +356,7 @@ impl Sim {
     pub fn from_bricks(b: Bricks, tiles: Tiles) -> Self {
         let n = tiles.count();
         let mut g = Sim { b, rest: Vec::new(), rest_applied: 0.0, side_failed: 0, panel_ratio: 0.0, cracked_total: 0, warm: Default::default(), last_iterations: 0, tiles, active: vec![true; (tiles.n * tiles.n) as usize], tile_ratio: vec![0.0; (tiles.n * tiles.n) as usize], chunks: (0..n).map(|_| Mesh::default()).collect(),
-                           out: Vec::new(), piece_out: Vec::new(), loose_pending: false, last_detached: 0, dirty: (0, n as i32 - 1), pieces: Vec::new(), max_ratio: 0.0, failed_total: 0, inp: Vec::new(), piece_ratio: 0.0, piece_info: [0.0; 4], dbg: Vec::new(), caps: Vec::new(), dust: 0, mesh: true, cut_dbg: [0.0; 6], crumb_keep: CRUMB_KEEP, rubble_keep: RUBBLE_KEEP, crush_depth: CRUSH_DEPTH, spill_on: false, spill: Vec::new(), view_bend: false, view_vel: Vec::new(), kicks: Vec::new(), motion: [0.0; 12], motion_cells: Vec::new(), punch_out: Vec::new(), struct_dt: 0.0, rest_fresh: false, rest_kept: Vec::new(), dynamic: false, dynst: Default::default(), moving: false, dyn_speed: 0.0, dyn_its: 0, dyn_kinetic: 0.0, dyn_left: 0, dyn_cut: 0, dyn_capped: false, view: Default::default(), view_want: false, view_out: Vec::new(), view_in: Vec::new(), view_bricks: Vec::new(), view_chunks: Vec::new(), wearing: 0, wearing_at: Vec::new(), worn_total: 0, last_failed: Vec::new(), dup_bricks: 0, spill_why: [0; 4], spill_mat: [0; 8], spill_single: 0, masonry_parts: false, inner_wear: Default::default(), joint_wear: Default::default(), frac_made: 0, frac_max: FRAC_MAX, plans: Default::default(), plan_todo: Vec::new(), plan_out: Vec::new(), snapped: Default::default() };
+                           out: Vec::new(), piece_out: Vec::new(), no_wear: false, loose_pending: false, last_detached: 0, dirty: (0, n as i32 - 1), pieces: Vec::new(), max_ratio: 0.0, failed_total: 0, inp: Vec::new(), piece_ratio: 0.0, piece_info: [0.0; 4], dbg: Vec::new(), caps: Vec::new(), dust: 0, mesh: true, cut_dbg: [0.0; 6], crumb_keep: CRUMB_KEEP, rubble_keep: RUBBLE_KEEP, crush_depth: CRUSH_DEPTH, spill_on: false, spill: Vec::new(), view_bend: false, view_vel: Vec::new(), kicks: Vec::new(), motion: [0.0; 12], motion_cells: Vec::new(), punch_out: Vec::new(), struct_dt: 0.0, rest_fresh: false, rest_kept: Vec::new(), dynamic: false, dynst: Default::default(), moving: false, dyn_speed: 0.0, dyn_its: 0, dyn_kinetic: 0.0, dyn_left: 0, dyn_cut: 0, dyn_capped: false, view: Default::default(), view_want: false, view_out: Vec::new(), view_in: Vec::new(), view_bricks: Vec::new(), view_chunks: Vec::new(), wearing: 0, wearing_at: Vec::new(), worn_total: 0, last_failed: Vec::new(), dup_bricks: 0, spill_why: [0; 4], spill_mat: [0; 8], spill_single: 0, masonry_parts: false, inner_wear: Default::default(), joint_wear: Default::default(), frac_made: 0, frac_max: FRAC_MAX, plans: Default::default(), plan_todo: Vec::new(), plan_out: Vec::new(), snapped: Default::default() };
         for k in 0..n as i32 { g.remesh(k); }
         g.loose_pending = (0..g.b.len()).any(|i| g.b.flags[i] & crate::brick::F_LOOSE != 0);
         g
@@ -995,7 +1006,7 @@ impl Sim {
     fn wear_joints(&mut self, a: &mut structure::Analysis) {
         self.wearing = 0;
         self.wearing_at.clear();
-        if self.struct_dt <= 0.0 { return; }
+        if self.struct_dt <= 0.0 || self.no_wear { return; }
         let dt = self.struct_dt.min(1.0);
         let failing: crate::Set<u32> = a.failed.iter().map(|&(j, _)| j).collect();
         let beds: crate::Set<u32> = a.beds.iter().copied().collect();
