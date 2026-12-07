@@ -32,6 +32,30 @@ reported or found until the reporter confirms it gone on their machine.
 | KI-16 | When one of two heavy parts lying on each other falls asleep, the other is pressed into what is under it: lab `collapse`, frames 336 to 354, a 296 t part asleep on a 130 t part, the lower pressed 2.2 cm down (2.835 to 2.813 m) | found 1 Dec | A sleeping body is a wall in the step; the awake one takes the whole correction of their overlap. A body may fall asleep on its own after twice the rest time while what it touches still moves (`uf_sleep`). Not tried: letting it sleep alone only when what it touches is at rest | none: no GPU scene reproduces it yet | open |
 | KI-17 | The chimney with its foot blown out on one side stands (lab `qchimney`: roof down 0.01 m, limit 10; 12.75 m on every build before 1 December) | found 1 Dec; caused by this round's wake rule (KI-3 (3)) | The 111 t shaft and the 10 t ring under it rest on loose pieces of 9 to 64 kg that have fallen asleep: asleep, a piece is a wall and is never crushed (`pinch` looks at moving bodies only); one 9 kg piece carried the shaft's whole weight (impulse 33,014 N s a step, the awake pieces beside it 200 to 1,100). Before the wake rule something woke those pieces again (the first, an 881 kg piece at frame 171; what woke it was not found) and awake they were crushed (79 in the run): the chimney fell by that accident, not by a rule Tried on 1 December (commit c09a5a3): in `pinch`, for a sleeping piece the downward part of what moving bodies put on it counts as squeeze. GPU scene `sleepprop`: a 518 t block let go on a sleeping 238 kg masonry cube stood on it before (block at 3.5 m), crushes it now (frame 1, block at 3.0 m); a sleeping 4,800 kg concrete pad that can bear it is not crushed. Lab `qchimney`, 900 frames: the chimney topples again, roof down 10 m at 15 s (the limit is 10: met with no margin), 11 crushed (79 with the wake rule off, 12.75 m), and it fails on 11 pieces moving further than their speed allows and on not being settled by 15 s (bodies asleep at 14.7 s, 2 crumbs awake at 15 s), as it did before this round (KI-10). On the pass with it lab `qmill` rests later (not settled by 15 s; 13.4 s before): a 3 t piece gripped by an 865 kg one creeps, lets go at 9.6 s and slides, and 15 bodies wake; that this change caused it is not shown (docs/LAB.md) | GPU `sleepprop`; lab `qchimney`, roof fall; lab `qmill`, settled | topples again; not closed: no margin, the scenario still fails, and `qmill` fails on the build with it |
 
+## 7 December: the reporter's video of version 9 (build afe2500), real GPU
+
+Reporter, 7 December, with an 80 s screen recording (2560 x 1262, engineer's view on): "I do not see changes to
+both major issues that I already mentioned." So **KI-1 and KI-3 are reported a second time, and their guards
+failed**: `play_check bend` and `still` passed on this build. Why they did not catch it: both cut one building
+once and wait; the video is several cuts in a row on a building with rubble already on it, looked at from near,
+and the guards have no check of the kind listed below (a part standing after its supports are gone, a colour
+changing on a member nothing touches). Nothing below is reproduced here yet; the times are the video's.
+
+| Video | What is seen | Belongs to |
+| --- | --- | --- |
+| 26 to 55 s | The mill's upper storey, already drawn as loose (lilac) from 26 s, stands on the stumps of one bay for about 29 s, tilts slowly, and falls only at 55 s | KI-1 again; new: a loose part held up |
+| 33 to 54 s | With the camera still and the rubble not moving, single beams go yellow, red, green, blue within a second (36.6 to 37.6 s), then yellow and red again (49 to 54 s) | KI-1 again |
+| 36 s | The readout: 12 bodies awake and 399 crumbs moving while nothing in the picture moves | KI-3 again |
+| 16 to 25 s | A slab falls as one lilac body tens of metres long with spike-shaped ends, stays leaning on the frame and goes into the ground | new |
+| 59 to 80 s | The arcade: arch pieces stay in the air joined to nothing (70 to 72 s); a pier stands leaning on a few blocks to the end | new; KI-16's family |
+| 58 s on | "243 pieces of debris removed", 2,066 by 70 s (limit 4,000 kept): rubble is taken away while the player looks at it | KI-9's "budget" |
+| whole | 120 fps at the start, 77 at 36 s (444 bodies), 59 at 58 s, 45 at 70 s (941 bodies, 159 awake); steps 45 a second, time x0.97 | KI-2: the first numbers from the reporter's GPU |
+| 8 to 17 s | Most of a floor edge goes red and yellow, back to green, and to red again, across cuts | KI-1 again |
+
+Not found in the frames looked at (one a second, and five a second from 36.5 to 39 s): rubble at rest changing
+shape. From 36.5 to 39 s the rubble is the same from frame to frame. If the "dancing" is elsewhere in the video,
+its time is needed.
+
 ## KI-1, KI-2, KI-3: what was found on 30 November
 
 The working, with every number, is docs/LAB.md, "30 November". In short:
