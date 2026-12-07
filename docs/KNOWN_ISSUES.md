@@ -39,7 +39,7 @@ both major issues that I already mentioned." So **KI-1 and KI-3 are reported a s
 failed**: `play_check bend` and `still` passed on this build. Why they did not catch it: both cut one building
 once and wait; the video is several cuts in a row on a building with rubble already on it, looked at from near,
 and the guards have no check of the kind listed below (a part standing after its supports are gone, a colour
-changing on a member nothing touches). Nothing below is reproduced here yet; the times are the video's.
+changing on a member nothing touches). Nothing below is reproduced here yet; the times are the video's. The plan for them, one at a time, is docs/FIX_GUIDE.md. Not known: that the video is of version 9 (nothing in the readout tells versions 8 and 9 apart).
 
 | Video | What is seen | Belongs to |
 | --- | --- | --- |
