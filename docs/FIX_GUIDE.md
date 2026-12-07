@@ -136,8 +136,8 @@ The order changes only with a reason written here.
 
 | Fault | State | Date |
 | --- | --- | --- |
-| 0 | started. First finding, from the run of `play_check bend` of 1 December that passed (`lab-results/play_bend.json`, software GPU): one cut at 2 s, all debris asleep by second 7, and the structure still worked until 24.7 s (4, 4, 1, 1, 1, 2, 2, 1... structure jobs a second). The guard asked only for rest in the last 10 s of 70, so it passed; the reporter's fault is in that record. Case `hall3` (the video's cuts, in four goes) added to `play_check.cjs`; its dry run is running | 7 Dec |
-| 1 | waits for 0 | |
+| 0 | **reproduced here** (software GPU, `play_check hall3`, 3,300 frames, `lab-results/play_hall3.json`, pictures `lab-results/shots/hall3_*.jpg`). Cuts at 2, 7, 13 and 20 s. All debris asleep from second 26. From 26 to 41 s nothing in the picture moves and the structure runs 3 to 9 jobs a second, the whole upper storey yellow and orange in the engineer's view; at 42 s it comes down (137 bodies awake), 22 s after the last cut, and from 45 s the storey and roof stand on the rubble as one loose body to the end of the run (55 s). The same as the video's 26 to 55 s. Also in the record of `play_check bend` of 1 December, which passed: one cut at 2 s, debris asleep by second 7, structure working until 24.7 s. Still to do for fault 0: the build stamp in the readout (a page change; it goes out with fault 1's fix) | 7 Dec |
+| 1 | in hand: cause being measured | 7 Dec |
 | 2 | waits for 1 | |
 | 3 | waits | |
 | 4 | waits | |
