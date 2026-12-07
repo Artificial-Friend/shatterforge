@@ -41,14 +41,14 @@ can settle it by reloading the page before the next recording; a build stamp in 
 ## Fault 0. The guards do not see what the reporter sees (first, because every later fault needs it)
 
 - Seen: `play_check bend` and `still` pass on the build; the video shows the faults.
-- Work: a case `mill3` that does what the video does to the first building (the cuts of 2 to 25 s in order and
+- Work: a case `hall3` that does what the video does to the market hall (the first building; the arcade of 59 to 80 s is the aqueduct) (the cuts of 2 to 25 s in order and
   place, then 30 s of waiting), and reads each frame: failed joints, worst joint, sag and its speed, bricks whose
   colour changed, awake bodies, crumbs moving, and the largest loose body with what holds it up.
 - It is there when: on build afe2500 the case shows, after the last cut, failures in more than 3 structure rounds
   spread over more than 10 s, or bricks changing colour in a second in which no joint failed and nothing moved.
 - Also: a build stamp (commit and date) in the readout, so a recording says what it is of.
 - If the case cannot be made to show it on the software GPU: that is written down, and the case goes to the
-  reporter's machine (`node game/lab/play_check.cjs mill3` there, real GPU).
+  reporter's machine (`node game/lab/play_check.cjs hall3` there, real GPU).
 - Confirmed when: the case fails here on afe2500 for the same reason as in the video. (No publish needed.)
 
 ## Fault 1. The building works, rests, and works again (KI-1, second report; video 26 to 55 s and 8 to 17 s)
@@ -66,19 +66,19 @@ can settle it by reloading the page before the next recording; a build stamp in 
      round is a second. Measure: run the rounds to the end at once with the load frozen; if the same joints fail in
      the same order, the collapse is right and too slow, and the fix is rounds that go on while joints fail.
   c. Rest is declared too early (the 2 s rule) while a joint is above 100%. Measure: worst joint at each "rest".
-- Guard: `mill3` with the limit above; native test of the engine if (b) or (c).
-- Regression set: `cargo test --release`, `play_check blast bend still mill3`, lab `collapse`, `qmill`, `quarter`.
+- Guard: `hall3` with the limit above; native test of the engine if (b) or (c).
+- Regression set: `cargo test --release`, `play_check blast bend still hall3`, lab `collapse`, `qballhall`, `qmill`, `quarter`.
 
 ## Fault 2. A loose part that stays up (video 26 to 55 s, 59 to 80 s, 16 to 25 s)
 
 Three sights, taken as one family until measured otherwise:
-- the mill's upper storey, loose from 26 s, stands on its own legs and a stump for 29 s (while the structure
+- the market hall's upper storey, loose from 26 s, stands on its own legs and a stump for 29 s (while the structure
   reports only 4 to 7 t of rubble on its floors: the storey's weight is not on the structure);
 - arch pieces of the arcade in the air joined to nothing (70 to 72 s), a pier leaning on a few blocks;
 - a slab as one body tens of metres long, leaning, its end in the ground (16 to 25 s).
 - Causes to tell apart:
   a. A loose part is one rigid body and breaks only on impact: standing or leaning, nothing breaks it. Measure:
-     in `mill3`, the largest loose body's mass, shape count, the forces on its contacts against what its own
+     in `hall3`, the largest loose body's mass, shape count, the forces on its contacts against what its own
      members can carry. Fix direction: a loose part keeps being judged as structure (docs/DEFORM.md, stage C of
      docs/MARKET.md), at least "break where its own weight exceeds the joint".
   b. A sleeping body does not wake when what it rests on is removed (by a cut, by crushing, or by the debris
@@ -86,7 +86,7 @@ Three sights, taken as one family until measured otherwise:
      block that is deleted; it must fall within a frame.
   c. The slab's end in the ground: the body's collision shape is not what is drawn, or it is pushed through.
      Measure: its boxes against the ground plane in the trace.
-- Guard: GPU scenes for (b) and (c); `mill3` and an arcade case for (a): no loose body stands for more than 3 s
+- Guard: GPU scenes for (b) and (c); `hall3` and an arcade case for (a): no loose body stands for more than 3 s
   on contacts that carry more than its members' strength.
 - This is the largest piece of work in the list (a) and may need stages of its own.
 
@@ -100,7 +100,7 @@ Three sights, taken as one family until measured otherwise:
 - Causes to tell apart: (a) it is fault 1 and 2 (things keep falling onto the heap, so it is never left alone);
   measure after those are fixed. (b) crumbs counted as moving that are not (a read-out fault). (c) pieces on a
   heap really creeping (docs/GPU.md, "small piece creep"; KI-16). (d) meshes of resting pieces rebuilt.
-- Guard: `play_check still` on the `mill3` sequence, from near, with the limit above.
+- Guard: `play_check still` on the `hall3` sequence, from near, with the limit above.
 
 ## Fault 4. Rubble taken away while it is looked at (video 58 s on)
 
@@ -136,7 +136,7 @@ The order changes only with a reason written here.
 
 | Fault | State | Date |
 | --- | --- | --- |
-| 0 | not started | 7 Dec |
+| 0 | started. First finding, from the run of `play_check bend` of 1 December that passed (`lab-results/play_bend.json`, software GPU): one cut at 2 s, all debris asleep by second 7, and the structure still worked until 24.7 s (4, 4, 1, 1, 1, 2, 2, 1... structure jobs a second). The guard asked only for rest in the last 10 s of 70, so it passed; the reporter's fault is in that record. Case `hall3` (the video's cuts, in four goes) added to `play_check.cjs`; its dry run is running | 7 Dec |
 | 1 | waits for 0 | |
 | 2 | waits for 1 | |
 | 3 | waits | |

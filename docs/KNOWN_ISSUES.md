@@ -43,11 +43,11 @@ changing on a member nothing touches). Nothing below is reproduced here yet; the
 
 | Video | What is seen | Belongs to |
 | --- | --- | --- |
-| 26 to 55 s | The mill's upper storey, already drawn as loose (lilac) from 26 s, stands on the stumps of one bay for about 29 s, tilts slowly, and falls only at 55 s | KI-1 again; new: a loose part held up |
+| 26 to 55 s | The market hall's upper storey, already drawn as loose (lilac) from 26 s, stands on the stumps of one bay for about 29 s, tilts slowly, and falls only at 55 s | KI-1 again; new: a loose part held up |
 | 33 to 54 s | With the camera still and the rubble not moving, single beams go yellow, red, green, blue within a second (36.6 to 37.6 s), then yellow and red again (49 to 54 s) | KI-1 again |
 | 36 s | The readout: 12 bodies awake and 399 crumbs moving while nothing in the picture moves | KI-3 again |
 | 16 to 25 s | A slab falls as one lilac body tens of metres long with spike-shaped ends, stays leaning on the frame and goes into the ground | new |
-| 59 to 80 s | The arcade: arch pieces stay in the air joined to nothing (70 to 72 s); a pier stands leaning on a few blocks to the end | new; KI-16's family |
+| 59 to 80 s | The aqueduct: arch pieces stay in the air joined to nothing (70 to 72 s); a pier stands leaning on a few blocks to the end | new; KI-16's family |
 | 58 s on | "243 pieces of debris removed", 2,066 by 70 s (limit 4,000 kept): rubble is taken away while the player looks at it | KI-9's "budget" |
 | whole | 120 fps at the start, 77 at 36 s (444 bodies), 59 at 58 s, 45 at 70 s (941 bodies, 159 awake); steps 45 a second, time x0.97 | KI-2: the first numbers from the reporter's GPU |
 | 8 to 17 s | Most of a floor edge goes red and yellow, back to green, and to red again, across cuts | KI-1 again |
