@@ -5119,7 +5119,10 @@ function onBlast(job, r) {
 // the standing structure under its own weight: overloaded joints fail and cracks open, round after round
 function onStructure(r) {
   structRounds++;
-  if (r.wearing > 0) wearNext = clock() + WEAR_EVERY;
+  // (joints wearing in a structure at rest: the next check comes at once. The engine skips the wear's wait after 3
+  // quiet checks (Sim::wear_jump); at one check in WEAR_EVERY ms each wearing step still took a second on the page:
+  // play_check hall3 to 35 s, 7 Dec, 1 to 6 jobs a second from 24 s to the end with nothing in the picture moving.)
+  if (r.wearing > 0) wearNext = clock() + (r.moving || r.n ? WEAR_EVERY : 0) || 1;
   structWearing = r.wearing || 0; wornJoints = r.worn || 0;
   // (a structure still moving is stepped again)
   if (r.moving) jobs.structure = true;
@@ -6172,7 +6175,7 @@ function hud() {
   const y = E.player_get(1), storey = Math.max(0, Math.floor((y + 0.01) / 3.75));
   const g = gpu && gpu.gpuMs ? Object.values(gpu.gpuMs).reduce((a, b) => a + b, 0) : null;
   $('hud').innerHTML = [
-    `<b>${fps.toFixed(0)} fps</b> · ${fly ? 'flying' : 'walking'} · storey <b>${storey === 0 ? 'G' : storey}</b> · <span class="k">build</span> 7 Dec, after c3e4ec5`,
+    `<b>${fps.toFixed(0)} fps</b> · ${fly ? 'flying' : 'walking'} · storey <b>${storey === 0 ? 'G' : storey}</b> · <span class="k">build</span> 8 Dec, after b014e2e`,
     `<span class="k">bricks</span> ${E.bricks_alive().toLocaleString()} · <span class="k">joints</span> ${E.joints_live().toLocaleString()} · ${E.bytes_per_brick().toFixed(0)} B/brick`,
     gpu ? `<span class="k">debris</span> ${(gpu.n - 1).toLocaleString()} bodies, ${debrisShapes.toLocaleString()} pieces · ${gpu.stats.awake} awake · ${(gpu.stats.pLive || 0).toLocaleString()} particles (${gpu.stats.pActive || 0} moving)${snapCur && snapCur.pose.length / 10 > MAXD ? ` · <b>${(snapCur.pose.length / 10 - MAXD).toLocaleString()} not drawn</b>` : ''}` : `<span class="k">debris physics</span> off (no WebGPU)`,
     gpu ? `<span class="k">contacts</span> ${gpu.stats.manifolds.toLocaleString()} · <span class="k">GPU</span> ${g == null ? '—' : g.toFixed(2) + ' ms'} · ${gpu.substeps} sub-steps${gpu.skipped ? ` · ${gpu.skipped.toLocaleString()} steps skipped at rest` : ''}` : '',
