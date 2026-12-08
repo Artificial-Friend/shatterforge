@@ -102,7 +102,7 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
         // (SF_PROFILE=1: Chrome's sampling profiler over the run, main thread; the functions by their own time go to
         // lab-results/play_<case>_profile.txt. On the software GPU the WebGPU calls' own times are not a real GPU's;
         // the page's JavaScript is the page's JavaScript.)
-        if (process.env.SF_PROFILE) { res.cdp = await p.context().newCDPSession(p); await res.cdp.send('Profiler.enable'); await res.cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await res.cdp.send('Profiler.start'); }
+        if (process.env.SF_PROFILE) { res.cdp = await p.context().newCDPSession(p); await res.cdp.send('Profiler.enable'); await res.cdp.send('Profiler.setSamplingInterval', { interval: +(process.env.SF_PROFILE_US || 2000) }); await res.cdp.send('Profiler.start'); }
         await p.evaluate(() => { __H.install(); $('go').click(); locked = true; });
       }
       for (let i = 0; i < 4000; i++) { await new Promise(r => setTimeout(r, 2000)); if (await p.evaluate(() => __H.done)) break; }
