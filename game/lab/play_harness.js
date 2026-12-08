@@ -26,7 +26,10 @@
         this.w.onmessage = (m) => { if (m.data.op === 'ready') { this._on && this._on(m); return; } const at = H.sent.shift(); if (!H.gate) { this._on && this._on(m); return; }   /* (before the harness has the clock: at once; a benchmark cuts before it) */ H.held.push({ due: at + jobLag(), m, self: this }); };
         this.w.onerror = (e) => { H.log.push('worker error ' + e.message); this.onerror && this.onerror(e); }; }
       set onmessage(f) { this._on = f; } get onmessage() { return this._on; }
-      postMessage(msg, tr) { if (msg.op !== 'init' && msg.op !== 'param') H.sent.push(H.f); this.w.postMessage(msg, tr || []); }
+      // (C.jobLog: every message to the engine's worker is kept, in order, with its frame: game/lab/replay.cjs runs
+      // them through the same wasm without the page or the GPU)
+      postMessage(msg, tr) { if (C.jobLog) { const o = { f: H.f - (H.f0 || 0) }; for (const k in msg) { const v = msg[k]; if (k === 'wasm') continue; o[k] = ArrayBuffer.isView(v) ? Array.from(v) : v; } (H.jobs = H.jobs || []).push(o); }
+        if (msg.op !== 'init' && msg.op !== 'param') H.sent.push(H.f); this.w.postMessage(msg, tr || []); }
     };
   }
   // every buffer map counted: a frame waits for the GPU's answers (a fast GPU answers within the frame)

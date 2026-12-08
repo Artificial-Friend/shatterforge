@@ -71,7 +71,7 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
   let failed = false;
   for (const name of names) {
     const cs = CASES[name]; if (!cs) { console.log(`FAIL play ${name}: no such case`); failed = true; continue; }
-    const cfg = { fast: 1, noRender: 1, jobLag: 2, readLag: 2, every: 10, ...cs.cfg };
+    const cfg = { fast: 1, noRender: 1, jobLag: 2, readLag: 2, every: 10, ...cs.cfg, ...(process.env.SF_JOBLOG ? { jobLog: 1 } : {}) };
     const b = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] });
     // (SF_SHOTS=1: pictures at the frames a case names, from its camera, into lab-results/shots/; looked at by a person)
     const shots = process.env.SF_SHOTS && cs.shots ? cs.shots : null; if (shots) { cfg.shots = shots.frames; cfg.shotCam = shots.cam; }
@@ -93,6 +93,7 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
       await p.evaluate(() => { __H.install(); $('go').click(); locked = true; });
       for (let i = 0; i < 4000; i++) { await new Promise(r => setTimeout(r, 2000)); if (await p.evaluate(() => __H.done)) break; }
       const end = await p.evaluate(() => ({ done: __H.done, samples: __H.samples, log: __H.log, state: diagnosis(), moved: [...debrisBorn].filter(([b, f]) => !f.orig).slice(0, 5).map(([b, f]) => [b, f.p.map(x => +x.toFixed(1)), lastBodies ? [0, 1, 2].map(k => +lastBodies[(b - 1) * 7 + k].toFixed(1)) : null, (gpu.bodyShapes.get(b) || []).length, Math.round(gpu.bodies[b - 1].mass)]), deficit: __H.def || null, surplus: __H.sur || null, alert: $('alert').hidden ? '' : $('alert').textContent, hud: $('hud').textContent.slice(0, 400) }));
+      if (process.env.SF_JOBLOG) { const jl = await p.evaluate(() => JSON.stringify(__H.jobs || [])); fs.writeFileSync(path.join(out, `play_${name}_jobs.json`), jl); }
       if (shots) { const sh = await p.evaluate(() => __H.shots || {}); fs.mkdirSync(path.join(out, 'shots'), { recursive: true }); for (const k in sh) fs.writeFileSync(path.join(out, 'shots', `${name}_${String(k).padStart(4, '0')}.jpg`), Buffer.from(sh[k].split(',')[1], 'base64')); }
       const S = end.samples, last = S[S.length - 1] || {}, why = res.why, tot = (x) => x.stat + x.bod + x.par, drawn = (x) => x.statDrawn + x.drawnB + x.drawnP;
       const need = (ok, text) => { if (!ok) why.push(text); };
