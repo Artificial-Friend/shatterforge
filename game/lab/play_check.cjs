@@ -61,6 +61,12 @@ const CASES = {
     .concat(process.env.HALL3_PARAM ? [{ f: 31, code: `setParam(${process.env.HALL3_PARAM.split('=').join(', ')});` }] : [])
     .concat([[120, [[9, -11.625], [6, -11.625]]], [420, [[3, -11.625], [9, -8.5]]], [780, [[9, -2.5], [6, -8.5]]], [1200, [[3, -8.5], [9, 3.5]]]].map(([f, cs]) => ({ f, code: `for (const c of ${JSON.stringify(cs)}) for (const y of [0.9, 2.2]) jobs.blast.push({ op: 'blast', x: c[0], y, z: c[1], r: 0.9, ctx: { d: [0, 0, 1], t0: performance.now() } }); pump();` }))),
     stopAt: +(process.env.HALL3_STOP || 3300), every: 60, track: 1 }, expect: 'track', quiet: 600, shots: { frames: [110, 400, 760, 1180, 1500, 2100, 2700, 3290], cam: [32, 14, -30, 2, 6, -2] } },
+  // (8 Dec, the reporter's second video, 77 to 121 s: steel balls into the temple, one every few seconds. Eight balls
+  // of 1.5 m at 40 m/s (the video's: "steel ball 1.50 m at 40 m/s"; over 10 t, so ballWeights acts on them) from outside its long side, at three heights and four places along it; then 10 s of waiting.
+  // Not a guard yet: for recording the engine's jobs, SF_JOBLOG=1, and game/lab/replay.cjs.)
+  temple8: { cfg: { script: [{ f: 30, code: "{ const el = $('s-view'); el.value = 1; el.dispatchEvent(new Event('input')); }" }]
+    .concat([[1.25, 4.0], [-2.5, 3.0], [4.5, 5.0], [0, 2.5], [-5, 4.5], [2.5, 3.5], [-1, 5.5], [6, 3.0]].map(([z, y], k) => ({ f: 120 + 240 * k, code: `{ const c = quarterAt('temple', 16, ${y}, ${z}), d = quarterDir('temple', -1, 0, 0); throwBall(c, 0.75, d.map(q => q * 40)); }` }))),
+    stopAt: +(process.env.TEMPLE_STOP || 2640), every: 60, track: 1 }, expect: 'track', quiet: 600 },
   still: { cfg: { script: [{ f: 120, code: 'setRadius(1.2); doBlast();' }, { f: 200, code: 'setRadius(1.2); doBlast();' }, { f: 300, code: "setRadius('ball'); fireBall();" }, { f: 420, code: 'fireBall();' }, { f: 540, code: 'fireBall();' }], stopAt: 3600, every: 60, track: 1 }, expect: 'track', quiet: 600, asleep: true, shots: { frames: [110, 130, 210, 320, 440, 560, 700, 3590], cam: [34, 9, -34, 4, 5, -6] } },
   lost: { cfg: { script: [{ f: 200, code: 'dev.destroy();' }, { f: 230, code: 'setRadius(1.2); doBlast();' }], stopAt: 300 }, expect: 'said', key: 'lost' },
 };
@@ -92,9 +98,23 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
         for (let i = 0; i < 900; i++) { await new Promise(r => setTimeout(r, 1000)); if (await p.evaluate(() => BENCH.phase === 'collapse' || !BENCH.on && $('bench-out').textContent.length > 0)) break; }
         await p.evaluate(() => { window.__b0 = { phase: BENCH.phase, kind: BENCH.kind, at: BENCH.ballAt, y: BENCH.kind === 'ball' ? benchBallY() : 0 }; __H.install(); });
       } else
-      await p.evaluate(() => { __H.install(); $('go').click(); locked = true; });
+      {
+        // (SF_PROFILE=1: Chrome's sampling profiler over the run, main thread; the functions by their own time go to
+        // lab-results/play_<case>_profile.txt. On the software GPU the WebGPU calls' own times are not a real GPU's;
+        // the page's JavaScript is the page's JavaScript.)
+        if (process.env.SF_PROFILE) { res.cdp = await p.context().newCDPSession(p); await res.cdp.send('Profiler.enable'); await res.cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await res.cdp.send('Profiler.start'); }
+        await p.evaluate(() => { __H.install(); $('go').click(); locked = true; });
+      }
       for (let i = 0; i < 4000; i++) { await new Promise(r => setTimeout(r, 2000)); if (await p.evaluate(() => __H.done)) break; }
       const end = await p.evaluate(() => ({ done: __H.done, samples: __H.samples, log: __H.log, state: diagnosis(), moved: [...debrisBorn].filter(([b, f]) => !f.orig).slice(0, 5).map(([b, f]) => [b, f.p.map(x => +x.toFixed(1)), lastBodies ? [0, 1, 2].map(k => +lastBodies[(b - 1) * 7 + k].toFixed(1)) : null, (gpu.bodyShapes.get(b) || []).length, Math.round(gpu.bodies[b - 1].mass)]), deficit: __H.def || null, surplus: __H.sur || null, alert: $('alert').hidden ? '' : $('alert').textContent, hud: $('hud').textContent.slice(0, 400) }));
+      if (res.cdp) {
+        const { profile } = await res.cdp.send('Profiler.stop'); delete res.cdp;
+        const self = new Map(), byId = new Map(profile.nodes.map(n => [n.id, n])); let total = 0;
+        const dts = profile.timeDeltas || [];
+        profile.samples.forEach((id, k) => { const n = byId.get(id), f = n.callFrame, key = `${f.functionName || '(anonymous)'} :${f.lineNumber + 1}${f.url && !f.url.startsWith('file:') ? ' ' + f.url.split('/').pop() : ''}`; const d = (dts[k] || 0) / 1000; self.set(key, (self.get(key) || 0) + d); total += d; });
+        const top = [...self].sort((a, b) => b[1] - a[1]).slice(0, 60);
+        fs.writeFileSync(path.join(out, `play_${name}_profile.txt`), `total ${total.toFixed(0)} ms sampled\n` + top.map(([k, v]) => `${v.toFixed(0).padStart(8)} ms ${(100 * v / total).toFixed(1).padStart(5)}%  ${k}`).join('\n') + '\n');
+      }
       if (process.env.SF_JOBLOG) { const jl = await p.evaluate(() => JSON.stringify(__H.jobs || [])); fs.writeFileSync(path.join(out, `play_${name}_jobs.json`), jl); }
       if (shots) { const sh = await p.evaluate(() => __H.shots || {}); fs.mkdirSync(path.join(out, 'shots'), { recursive: true }); for (const k in sh) fs.writeFileSync(path.join(out, 'shots', `${name}_${String(k).padStart(4, '0')}.jpg`), Buffer.from(sh[k].split(',')[1], 'base64')); }
       const S = end.samples, last = S[S.length - 1] || {}, why = res.why, tot = (x) => x.stat + x.bod + x.par, drawn = (x) => x.statDrawn + x.drawnB + x.drawnP;

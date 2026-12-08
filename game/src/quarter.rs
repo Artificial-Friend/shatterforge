@@ -244,6 +244,64 @@ mod tests {
             if step % 30 == 29 { std::println!("{:3} s: moving {mvs:2} solved {solves:2} failed {fails:4} wearing {:3} worn {:4} failed in all {:5} pieces {} worst {:.3}", step / 30 + 1, g.wearing, g.worn_total, g.failed_total, g.pieces.len(), g.max_ratio); mvs = 0; fails = 0; solves = 0; }
         }
     }
+    // What the cap on failures a step does to a building that has lost its legs (8 Dec, the reporter's second video:
+    // the temple's roof stood in the air for 40 s at "90,000% of strength"). Cuts SF_CUT ground columns of SF_WHAT
+    // (temple, aqueduct, hall, office) and steps with at most SF_MAXFAIL failures a step (the page: 48), 30 steps a
+    // second. Prints each second: joints failed so far, the lot's worst ratio, fastest cell, furthest cell, steps
+    // moving, iterations, the slowest step (ms), bricks still in the structure above 3 m.
+    //   SF_WHAT=temple SF_CUT=30 SF_MAXFAIL=48 cargo test --release -p sf-demo fall_cap -- --ignored --nocapture
+    #[test] #[ignore] fn fall_cap() {
+        use crate::math::v3;
+        let what = match std::env::var("SF_WHAT").as_deref() { Ok("aqueduct") => What::Aqueduct, Ok("hall") => What::MarketHall, Ok("office") => What::Office, _ => What::Temple };
+        let ncut: usize = std::env::var("SF_CUT").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
+        let maxf: usize = std::env::var("SF_MAXFAIL").ok().and_then(|v| v.parse().ok()).unwrap_or(48);
+        let secs: usize = std::env::var("SF_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
+        // (SF_JOBDT: the time a step is told has passed since the last, s; the page tells it the real time, 1 s at
+        // most, and the engine steps the structure by 0.1 s of it at most. SF_ITS: the solver's iterations a step at
+        // most, for the 16 to 128 it has. SF_KICK: one hit of so many N s on the first column's top at 1 s.)
+        let dt: f32 = std::env::var("SF_JOBDT").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0 / 30.0);
+        let max_it: usize = std::env::var("SF_ITS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let kick: f64 = std::env::var("SF_KICK").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let pl = layout().into_iter().find(|p| p.what == what).unwrap();
+        let lot = lot_index(pl.lot) as usize;
+        let mut g = new(); g.dynamic = true; g.view_want = true;
+        g.structure_step(64); g.view_in = g.view_out.clone(); g.view_apply(1.0, true);
+        let tl = g.tiles;
+        let on_lot = |g: &crate::sim::Sim, i: u32| g.b.alive(i) && g.b.flags[i as usize] & (crate::brick::F_LOOSE | crate::brick::F_DYNAMIC) == 0 && tl.tile_of(g.b.x[i as usize] as i32, g.b.z[i as usize] as i32) as usize == lot;
+        let mut cols: Vec<[f64; 3]> = Vec::new();
+        for i in 0..g.b.len() as u32 { if !on_lot(&g, i) { continue; } let (c, h) = g.b.box_m(i); if c[1] - h[1] < 1.2 && c[1] + h[1] > 1.4 && h[0] < 0.65 && h[2] < 0.65 && h[1] > 0.3 { cols.push([c[0], 1.5, c[2]]); } }
+        cols.sort_by(|a, b| (a[0], a[2]).partial_cmp(&(b[0], b[2])).unwrap()); cols.dedup_by(|a, b| (a[0] - b[0]).abs() < 0.3 && (a[2] - b[2]).abs() < 0.3);
+        std::println!("{what:?}: {} columns, {} cut, at most {maxf} failures a step", cols.len(), ncut.min(cols.len()));
+        for c in cols.iter().take(ncut) { for y in [0.9f32, 2.2] { g.blast(v3(c[0] as f32, y, c[2] as f32), 0.9); } }
+        // (SF_SWEEP=1: everything of the lot between 0.5 and 3 m is blasted away, on a grid: nothing holds what is above)
+        if std::env::var("SF_SWEEP").is_ok() {
+            let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+            for i in 0..g.b.len() as u32 { if on_lot(&g, i) { let (c, h) = g.b.box_m(i); lo[0] = lo[0].min((c[0] - h[0]) as f32); hi[0] = hi[0].max((c[0] + h[0]) as f32); lo[1] = lo[1].min((c[2] - h[2]) as f32); hi[1] = hi[1].max((c[2] + h[2]) as f32); } }
+            let mut x = lo[0]; while x <= hi[0] { let mut z = lo[1]; while z <= hi[1] { for y in [1.0f32, 2.4] { g.blast(v3(x, y, z), 1.2); } z += 1.4; } x += 1.4; }
+            let low = (0..g.b.len() as u32).filter(|&i| on_lot(&g, i) && { let (c, h) = g.b.box_m(i); c[1] - h[1] < 2.0 && c[1] + h[1] > 1.2 }).count();
+            std::println!("swept: {low} bricks of the lot still cross 1.2 to 2.0 m");
+        }
+        let (mut mvs, mut its, mut slow, mut fast, mut worst) = (0usize, 0usize, 0.0f64, 0.0f32, 0.0f32);
+        let (mut capped, mut rest_at) = (0usize, None);
+        for step in 0..secs * 30 {
+            if kick > 0.0 && step == 30 { if let Some(c) = cols.last() { if lot < g.active.len() { g.active[lot] = true; } g.kicks.push(([c[0], 4.0, c[2]], [-kick, 0.0, 0.0], crate::structure::KICK_TIME)); std::println!("a hit of {kick} N s at {:?}", [c[0], 4.0, c[2]]); } }
+            if max_it > 0 { if let Some(st) = g.dynst.get_mut(&lot) { st.1.max_it = max_it; } }
+            let t = std::time::Instant::now();
+            g.struct_dt = dt; let nf = g.structure_step(maxf);
+            if g.dyn_capped { capped += 1; }
+            if step > 4 && (g.moving || nf > 0) { rest_at = None; } else if rest_at.is_none() { rest_at = Some(step); }
+            slow = slow.max(t.elapsed().as_secs_f64() * 1e3);
+            if g.view_out.len() > 2 { g.view_in = g.view_out.clone(); g.view_apply(1.0, true); }
+            if g.moving { mvs += 1; } its = its.max(g.dyn_its); fast = fast.max(g.dyn_speed); worst = worst.max(g.tile_ratio.get(lot).copied().unwrap_or(0.0));
+            if step % 30 == 29 {
+                let up = (0..g.b.len() as u32).filter(|&i| on_lot(&g, i) && g.b.box_m(i).0[1] > 3.0).count();
+                let far = g.dynst.get(&lot).map(|s| s.0.max_disp()).unwrap_or(0.0);
+                std::println!("{:3} steps: failed {:5} worst {:9.1} fastest {:9.2} m/s furthest {:7.1} mm moving {mvs:2} its {its:3} slowest step {slow:7.1} ms capped {capped:2} standing above 3 m {up}, pieces {}", step + 1, g.failed_total, worst, fast, far * 1e3, g.pieces.iter().filter(|p| !p.is_empty()).count());
+                mvs = 0; its = 0; slow = 0.0; fast = 0.0; worst = 0.0; capped = 0;
+            }
+        }
+        std::println!("at rest from step {:?} (each step told {dt} s; the structure's clock moves {:.3} s a step)", rest_at, dt.clamp(1.0 / 120.0, crate::sim::DYN_MAX_DT));
+    }
     #[test] fn nothing_in_the_quarter_wears_left_alone() {
         // A joint loaded past 0.7 of its strength wears (engine: wear_joints) and gives way in time: a building that
         // stands near its limit comes down by itself. Left alone for 10 s of structure checks, no joint of the
