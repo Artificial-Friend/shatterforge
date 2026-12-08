@@ -174,10 +174,7 @@ function onBlast(job, r) {
 // the standing structure under its own weight: overloaded joints fail and cracks open, round after round
 function onStructure(r) {
   structRounds++;
-  // (joints wearing in a structure at rest: the next check comes at once. The engine skips the wear's wait after 3
-  // quiet checks (Sim::wear_jump); at one check in WEAR_EVERY ms each wearing step still took a second on the page:
-  // play_check hall3 to 35 s, 7 Dec, 1 to 6 jobs a second from 24 s to the end with nothing in the picture moving.)
-  if (r.wearing > 0) wearNext = clock() + (r.moving || r.n ? WEAR_EVERY : 0) || 1;
+  if (r.wearing > 0) wearNext = clock() + WEAR_EVERY;
   structWearing = r.wearing || 0; wornJoints = r.worn || 0;
   // (a structure still moving is stepped again)
   if (r.moving) jobs.structure = true;
