@@ -201,7 +201,8 @@ details.tbl summary { cursor: pointer; }
     <li><span class="tag c">code</span> The readout's "sag 1000.0 mm" is the 1 m bound past which a cell counts as having left the structure (<code>DYN_FAR_MOVE</code>). Cells are at that bound and waiting to be cut loose.</li>
   </ul>
   <p>So the wall time of a collapse is the number of steps it needs times the time of a job. A collapse of 24 to 102 steps at 1 to 3 s a job is half a minute to five minutes, and the ration of 48 makes it four times as many steps. For those 40 s the temple is not standing and not falling: it is waiting in a queue, at 280 to 990 times its strength.</p>
-  <p class="open"><span class="tag u">not known</span> I did not reproduce the recording's exact state (seven balls, still shedding at 44 s). My native case cuts columns with blasts.</p>
+  <ul><li><span class="tag h">measured here</span> The same balls on the page here (five balls of 1.5 m at 40 m/s, 4 s apart, <code>play_check temple8</code>): the structure runs 50 to 80 jobs in the 4 s after each ball, 314 jobs for 22 s of play, at 1.9 s of engine time a job on this machine. The test harness stops the clock while a job runs, so here the temple is back under its strength within a second or two of play after each ball. A page in real time gets through one job every second or two. Fifty and more jobs a ball, a ball every 5 s: it never catches up.</li></ul>
+  <p class="open"><span class="tag u">not known</span> For that reason the wait itself cannot be seen here, only its two factors: the jobs a hit needs, and the time a job takes.</p>
   <h3>What it needs</h3>
   <ul>
     <li>No ration. Every joint over its strength fails in the step that finds it, and a part whose cells are past the 1 m bound or whose joints are many times over strength is cut loose whole in that step. (The engine already lets go of whatever is no longer joined to the ground after each step's failures; what hangs is still joined, through joints that are waiting their turn.)</li>
@@ -268,7 +269,7 @@ details.tbl summary { cursor: pointer; }
   <ul>
     <li><span class="tag c">code</span> A brick's colour is the worst ratio of its joints in the step just solved, unfiltered (<code>view_out</code> in <code>sim.rs</code>). It shows every transient of fault 3, and a large brick such as the pier is one colour from one joint.</li>
     <li><span class="tag c">code</span> A lot is redrawn only when its step changed something, so its colours are of different moments from one building to the next.</li>
-    <li><span class="tag c">code</span> Colours are baked into the chunk meshes. Every colour change re-meshes the chunk on the main thread (<code>chunkMesh</code> in <code>draw.js</code>); a comment in <code>sim.rs</code> records this taking the page to 3 frames a second once.</li>
+    <li><span class="tag c">code</span> Colours are baked into the chunk meshes. Every colour change re-meshes the chunk on the main thread (<code>chunkMesh</code> in <code>draw.js</code>); a comment in <code>sim.rs</code> records this taking the page to 3 frames a second once. <span class="tag h">measured here</span> One chunk costs 0.07 ms to re-mesh on average at 6,373 bricks and 0.66 ms at 29,852, because each re-mesh asks every brick in the world whether it belongs to the chunk.</li>
     <li><span class="tag h">measured here</span> The slow working after a cut is the wear rule under the debris's weight: with 132 to 142 kN of rubble on the market hall's floors, about 20 joints wear through one after another before the part falls. This build runs that six times faster; it does not remove it.</li>
   </ul>
   <h3>What it needs</h3>
@@ -325,7 +326,11 @@ details.tbl summary { cursor: pointer; }
     <li><span class="tag c">code</span> Physics is on a WebGPU device and the scene is drawn by three.js's WebGL renderer (<code>scene.js</code>). They share no memory. Every step, all poses are read back into JavaScript, matched and blended there, and written into instance matrices for WebGL: the "read", "apply" and "draw" lines above, 26 of the 47 ms at 90 s. That work is per body in the world, awake or not, and what you see is 30 to 75 ms old in the first 90 s and up to 380 ms at the end.</li>
     <li><span class="tag c">code</span> The standing structure is drawn from chunk meshes rebuilt on the main thread when bricks or colours change (fault 4). "Render" is three.js drawing those and the debris through WebGL; it would remain on one device, and is the part to measure there.</li>
   </ul>
-  <p class="open"><span class="tag u">not known yet</span> A profile of the page's main thread with heavy balls in the temple is being taken here; this section will be updated with it.</p>
+    <ul>
+    <li><span class="tag h">measured here</span> A profile of the page's main thread while five such balls go into the temple (22 s of play, software GPU, drawing to the screen switched off by the test harness). Of the time in the page's own functions: 51% is the path from read-back to instance matrices (<code>drawDebris</code>, <code>readPose</code>, three.js's matrix writes), 11% is submitting GPU work, 10% is re-meshing chunks of the structure, 4% is the rays cast under resting balls.</li>
+    <li><span class="tag u">not known</span> The profile did not show any part that grows as balls accumulate. What took your frame's JavaScript from 50 to 150 ms after 96 s is not reproduced here. It needs a profile on your machine: DevTools, Performance, ten seconds at the bad moment.</li>
+  </ul>
+
   <p class="open"><span class="tag u">not known</span> Why the GPU step reads 35 ms with 15 bodies awake. The times come from the GPU's own timers; rendering on the same GPU may be inside them. This needs a profile on your machine.</p>
   <h3>What it needs</h3>
   <ul>
@@ -397,7 +402,7 @@ details.tbl summary { cursor: pointer; }
 <section id="open">
   <h2>Not known</h2>
   <ul>
-    <li>The recording's exact temple state (seven balls, roof up) has not been reproduced here. A page run that throws the same balls is recording now; the software GPU here answers structure jobs much faster relative to physics than your machine does, so it may not show the wait.</li>
+    <li>How much of the temple should be down after seven balls. The 44 s of shedding cannot be shown on the test harness here, because its clock waits for each structure job; what it shows is the count, 50 to 80 jobs a ball.</li>
     <li>Whether a heap left entirely alone changes shape (fault 6).</li>
     <li>Why the GPU step time rises at the end with few bodies awake (fault 7).</li>
     <li>What in the main thread grows from 50 to 150 ms a frame after 96 s, beyond the listed parts (fault 7).</li>

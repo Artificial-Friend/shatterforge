@@ -302,6 +302,20 @@ mod tests {
         }
         std::println!("at rest from step {:?} (each step told {dt} s; the structure's clock moves {:.3} s a step)", rest_at, dt.clamp(1.0 / 120.0, crate::sim::DYN_MAX_DT));
     }
+    // What re-meshing one chunk of the standing structure costs (8 Dec, the reporter's second video: the page's frame
+    // grew to 150 ms). `Sim::remesh` asks every brick of the world whether it is in the chunk.
+    //   cargo test --release -p sf-demo remesh_cost -- --ignored --nocapture
+    #[test] #[ignore] fn remesh_cost() {
+        let mut g = new(); g.mesh = true;
+        let n = g.chunks.len();
+        let time = |g: &mut crate::sim::Sim| { let t = std::time::Instant::now(); for k in 0..n as i32 { g.remesh(k); } t.elapsed().as_secs_f64() * 1e3 / n as f64 };
+        let bricks = |g: &crate::sim::Sim| (0..g.b.len() as u32).filter(|&i| g.b.alive(i)).count();
+        std::println!("{} bricks, {n} chunks: {:.3} ms a chunk re-meshed", bricks(&g), time(&mut g));
+        // (the temple's lot shot through on a grid, as hits split its bricks)
+        let pl = layout().into_iter().find(|p| p.what == What::Temple).unwrap(); let (cx, cz) = lot_centre(pl.lot);
+        let mut x = cx - 12.0; while x <= cx + 12.0 { let mut z = cz - 20.0; while z <= cz + 20.0 { for y in [1.5f32, 4.0, 6.5] { g.blast(crate::math::v3(x, y, z), 0.5); } z += 2.0; } x += 2.0; }
+        std::println!("{} bricks, {n} chunks: {:.3} ms a chunk re-meshed", bricks(&g), time(&mut g));
+    }
     #[test] fn nothing_in_the_quarter_wears_left_alone() {
         // A joint loaded past 0.7 of its strength wears (engine: wear_joints) and gives way in time: a building that
         // stands near its limit comes down by itself. Left alone for 10 s of structure checks, no joint of the
