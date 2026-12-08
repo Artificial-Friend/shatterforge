@@ -88,7 +88,13 @@ pub fn build() -> Bricks {
 pub fn new() -> crate::sim::Sim {
     let b = build();
     let top = (0..b.len() as u32).filter(|&i| b.alive(i)).map(|i| b.tbox(i).max[1]).max().unwrap_or(0);
-    crate::sim::Sim::from_bricks(b, crate::sim::Tiles { tile: pitch(), n: N, slices: top / crate::sim::BAND + 2 })
+    let mut g = crate::sim::Sim::from_bricks(b, crate::sim::Tiles { tile: pitch(), n: N, slices: top / crate::sim::BAND + 2 });
+    // A TRIAL for the reporter to judge (8 Dec, fault 1 of docs/FIX_GUIDE.md), not a decision: while joints wear and
+    // none fails, the structure's time runs 6 times the clock's (Sim::wear_lapse). Page, play_check hall3 with it:
+    // the market hall's part down 6 to 7 s after the last cut and at rest at 31.5 s, where on the clock it was not
+    // down 35 s after. Not run with it: play_check blast bend still, the lab (qglass, qchimney, nibble).
+    g.wear_lapse = 6.0;
+    g
 }
 /// Where the player starts: on the crossing south-east of the market hall, looking at it.
 pub fn start() -> crate::math::V3 { crate::math::v3(20.0, 0.26, -20.0) }
@@ -154,7 +160,7 @@ mod tests {
         let (rad, dt) = (0.9f32, 1.0f32 / 30.0);
         let pl = layout().into_iter().find(|p| p.what == what).unwrap();
         let lot = lot_index(pl.lot) as usize;
-        let mut g = new(); g.dynamic = true; g.view_want = true; match std::env::var("SF_WEAR").as_deref() { Ok("skip") => g.wear_jump = true, Ok("lapse") => g.wear_lapse = std::env::var("SF_LAPSE").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0), Ok("off") => g.no_wear = true, _ => {} }
+        let mut g = new(); g.dynamic = true; g.view_want = true; match std::env::var("SF_WEAR").as_deref() { Ok("clock") => g.wear_lapse = 1.0, Ok("skip") => { g.wear_lapse = 1.0; g.wear_jump = true; } Ok("lapse") => g.wear_lapse = std::env::var("SF_LAPSE").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0), Ok("off") => { g.wear_lapse = 1.0; g.no_wear = true; } _ => {} }
         g.structure_step(64);
         g.view_in = g.view_out.clone(); g.view_apply(1.0, true);
         // the ground storey's columns and piers of this lot: slender bricks standing through 1.2 to 1.4 m
@@ -225,7 +231,7 @@ mod tests {
         use crate::math::v3;
         let dt = 1.0f32 / 30.0;
         let mut g = new(); g.dynamic = true; g.view_want = true;
-        match std::env::var("SF_WEAR").as_deref() { Ok("skip") => g.wear_jump = true, Ok("lapse") => g.wear_lapse = std::env::var("SF_LAPSE").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0), Ok("off") => g.no_wear = true, _ => {} }
+        match std::env::var("SF_WEAR").as_deref() { Ok("clock") => g.wear_lapse = 1.0, Ok("skip") => { g.wear_lapse = 1.0; g.wear_jump = true; } Ok("lapse") => g.wear_lapse = std::env::var("SF_LAPSE").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0), Ok("off") => { g.wear_lapse = 1.0; g.no_wear = true; } _ => {} }
         g.structure_step(64); g.view_in = g.view_out.clone(); g.view_apply(1.0, true);
         let rounds: [(usize, [[f32; 2]; 2]); 4] = [(60, [[9.0, -11.625], [6.0, -11.625]]), (210, [[3.0, -11.625], [9.0, -8.5]]), (390, [[9.0, -2.5], [6.0, -8.5]]), (600, [[3.0, -8.5], [9.0, 3.5]])];
         let (mut mvs, mut fails, mut solves) = (0usize, 0usize, 0usize);
