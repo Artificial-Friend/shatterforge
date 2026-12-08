@@ -128,6 +128,8 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : ['blast', '
           in_quiet: { moving_frames: Q.filter(x => x[1]).length, wearing: qe[22], view_writes: d(6), chunks_meshed: d(8), structure_jobs: d(12), engine_ms: d(14), page_js_ms: d(25), awake: Math.max(...Q.map(x => x[3])), crumbs_awake: Math.max(...Q.map(x => x[4])), shapes_changed: d(17), drawn_changed: d(18), moved: d(19), crumbs_moved: d(20), crumbs_turned: d(21) },
           // (each second: bodies awake, crumbs awake, the structure moving, joints wearing)
           by_second: T.filter((x, i) => i % 60 === 59).map(x => [Math.round(x[0] / 60), x[3], x[4], x[1], x[22]]),
+          // (each second: sag mm, worst ratio, structure jobs, joints worn through and joints failed so far)
+          structure_by_second: T.filter((x, i) => i % 60 === 59).map(x => [Math.round(x[0] / 60), x[2], x[23], x[12], x[27], x[28]]),
           whole_run: { view_writes: qe[6], view_floats: qe[7], chunks_meshed: qe[8], structure_jobs: qe[12], engine_ms: qe[14], page_js_ms: qe[25], shapes_changed: qe[17], drawn_changed: qe[18], resting_bodies: qe[15], resting_crumbs: qe[16] }, examples: tk.dance.ex.slice(0, 4), issues: last.issues || '' });
         const iq = res.in_quiet;
         need(start.gpu, 'no GPU world: ' + start.warn);

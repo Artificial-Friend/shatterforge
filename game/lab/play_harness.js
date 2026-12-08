@@ -95,7 +95,7 @@
     // (how long the chunk that has waited longest for its mesh has waited, in frames)
     let waitAge = 0;
     if (typeof pendingChunks !== 'undefined') { H.pc = H.pc || new Map(); const now = new Set(); for (const e of pendingChunks) { const k = e.k + ':' + e.need; now.add(k); if (!H.pc.has(k)) H.pc.set(k, f); waitAge = Math.max(waitAge, f - H.pc.get(k)); } for (const k of H.pc.keys()) if (!now.has(k)) H.pc.delete(k); }
-    H.trk.push([f, structMoving ? 1 : 0, +(structSag * 1000).toFixed(2), gpu ? gpu.stats.awake : 0, gpu ? gpu.stats.pActive : 0, stepsDone, c.view, c.viewFloats, c.remesh, c.statics, c.staticShapes, c.added, (c.jobs.structure || 0), (c.jobs.impacts || 0), Math.round(c.engineMs), still, pStill, H.dance.shapes, H.dance.drawn, H.dance.moved, H.dance.pMoved, H.dance.pTurned, structWearing || 0, +(structRatio || 0).toFixed(3), typeof debrisCapped !== 'undefined' ? debrisCapped : 0, Math.round(H.cbMs), waitAge]);
+    H.trk.push([f, structMoving ? 1 : 0, +(structSag * 1000).toFixed(2), gpu ? gpu.stats.awake : 0, gpu ? gpu.stats.pActive : 0, stepsDone, c.view, c.viewFloats, c.remesh, c.statics, c.staticShapes, c.added, (c.jobs.structure || 0), (c.jobs.impacts || 0), Math.round(c.engineMs), still, pStill, H.dance.shapes, H.dance.drawn, H.dance.moved, H.dance.pMoved, H.dance.pTurned, structWearing || 0, +(structRatio || 0).toFixed(3), typeof debrisCapped !== 'undefined' ? debrisCapped : 0, Math.round(H.cbMs), waitAge, typeof wornJoints !== 'undefined' ? wornJoints : 0, typeof failedJoints !== 'undefined' ? failedJoints : 0]);
   };
   async function tick() {
     if (H.gate) {

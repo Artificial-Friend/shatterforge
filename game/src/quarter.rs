@@ -216,6 +216,26 @@ mod tests {
         }
         assert!(bad.is_empty(), "{}", bad.join("; "));
     }
+    // The market hall cut as `play_check hall3` cuts it (the reporter's video of 7 Dec): four rounds of two column
+    // positions, at 2, 7, 13 and 20 s, 30 structure steps a second. Prints each second: steps moving, joints failed,
+    // wearing, worn so far.   cargo test --release -p sf-demo hall3_native -- --ignored --nocapture   (SF_WEAR=clock|off)
+    #[test] #[ignore] fn hall3_native() {
+        use crate::math::v3;
+        let dt = 1.0f32 / 30.0;
+        let mut g = new(); g.dynamic = true; g.view_want = true;
+        match std::env::var("SF_WEAR").as_deref() { Ok("clock") => g.wear_jump = false, Ok("off") => g.no_wear = true, _ => {} }
+        g.structure_step(64); g.view_in = g.view_out.clone(); g.view_apply(1.0, true);
+        let rounds: [(usize, [[f32; 2]; 2]); 4] = [(60, [[9.0, -11.625], [6.0, -11.625]]), (210, [[3.0, -11.625], [9.0, -8.5]]), (390, [[9.0, -2.5], [6.0, -8.5]]), (600, [[3.0, -8.5], [9.0, 3.5]])];
+        let (mut mvs, mut fails, mut solves) = (0usize, 0usize, 0usize);
+        let secs: usize = std::env::var("SF_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
+        for step in 0..secs * 30 {
+            for (at, cs) in &rounds { if *at == step { for c in cs { for y in [0.9f32, 2.2] { g.blast(v3(c[0], y, c[1]), 0.9); } } } }
+            g.struct_dt = dt; let n = g.structure_step(48);
+            if g.view_out.len() > 2 { g.view_in = g.view_out.clone(); g.view_apply(1.0, true); }
+            if g.moving { mvs += 1; } fails += n; if g.dyn_its > 0 { solves += 1; }
+            if step % 30 == 29 { std::println!("{:3} s: moving {mvs:2} solved {solves:2} failed {fails:4} wearing {:3} worn {:4} failed in all {:5} pieces {} worst {:.3}", step / 30 + 1, g.wearing, g.worn_total, g.failed_total, g.pieces.len(), g.max_ratio); mvs = 0; fails = 0; solves = 0; }
+        }
+    }
     #[test] fn nothing_in_the_quarter_wears_left_alone() {
         // A joint loaded past 0.7 of its strength wears (engine: wear_joints) and gives way in time: a building that
         // stands near its limit comes down by itself. Left alone for 10 s of structure checks, no joint of the
