@@ -132,6 +132,16 @@ The order changes only with a reason written here.
 3. Benchmark K and J, then Copy, pasted here.
 4. Whether "confirmed" is you on your machine (rule 3 above) or the guard passing here.
 
+## 8 December: the round is stopped, by the reporter
+
+The reporter saw the trial for fault 1 (wear six times faster, published as version 10 of the demo) and did not accept
+it: "I still see dancing debris, unstable architect view and many other issues." He asked for the root causes of all
+major faults on one page, with the architecture open to change. That page is docs/reports/2026-12-08-fault-report.html
+and its table is in docs/KNOWN_ISSUES.md ("8 December"). It replaces this guide's order of work: faults 1, 2 and 3 of
+this guide turn out to hang on three things in the architecture (the structure's clock and its ration of 48 failures
+a job; a loose part being one rigid body; the read-back between WebGPU and WebGL), and the wear rule, which this guide's
+fault 1 spent two days on, decides less than those do. The table below is the state when the round stopped.
+
 ## State
 
 | Fault | State | Date |
