@@ -154,7 +154,7 @@ mod tests {
         let (rad, dt) = (0.9f32, 1.0f32 / 30.0);
         let pl = layout().into_iter().find(|p| p.what == what).unwrap();
         let lot = lot_index(pl.lot) as usize;
-        let mut g = new(); g.dynamic = true; g.view_want = true; match std::env::var("SF_WEAR").as_deref() { Ok("skip") => g.wear_jump = true, Ok("off") => g.no_wear = true, _ => {} }
+        let mut g = new(); g.dynamic = true; g.view_want = true; match std::env::var("SF_WEAR").as_deref() { Ok("skip") => g.wear_jump = true, Ok("lapse") => g.wear_lapse = std::env::var("SF_LAPSE").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0), Ok("off") => g.no_wear = true, _ => {} }
         g.structure_step(64);
         g.view_in = g.view_out.clone(); g.view_apply(1.0, true);
         // the ground storey's columns and piers of this lot: slender bricks standing through 1.2 to 1.4 m
@@ -225,7 +225,7 @@ mod tests {
         use crate::math::v3;
         let dt = 1.0f32 / 30.0;
         let mut g = new(); g.dynamic = true; g.view_want = true;
-        match std::env::var("SF_WEAR").as_deref() { Ok("skip") => g.wear_jump = true, Ok("off") => g.no_wear = true, _ => {} }
+        match std::env::var("SF_WEAR").as_deref() { Ok("skip") => g.wear_jump = true, Ok("lapse") => g.wear_lapse = std::env::var("SF_LAPSE").ok().and_then(|v| v.parse().ok()).unwrap_or(6.0), Ok("off") => g.no_wear = true, _ => {} }
         g.structure_step(64); g.view_in = g.view_out.clone(); g.view_apply(1.0, true);
         let rounds: [(usize, [[f32; 2]; 2]); 4] = [(60, [[9.0, -11.625], [6.0, -11.625]]), (210, [[3.0, -11.625], [9.0, -8.5]]), (390, [[9.0, -2.5], [6.0, -8.5]]), (600, [[3.0, -8.5], [9.0, 3.5]])];
         let (mut mvs, mut fails, mut solves) = (0usize, 0usize, 0usize);

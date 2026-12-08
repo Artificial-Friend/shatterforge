@@ -57,6 +57,8 @@ const CASES = {
   // to show, on the player's page, the structure failing a joint or two a round long after the last cut
   // (the video: 878 to 909 failed joints over 23 s, worst joint 77, 139, 101, 83%). HALL3_STOP shortens it.
   hall3: { cfg: { script: [{ f: 30, code: "{ const el = $('s-view'); el.value = 1; el.dispatchEvent(new Event('input')); }" }]
+    // (HALL3_PARAM=id=v: an engine parameter set at frame 31, for trials: 23=6 is Sim::wear_lapse)
+    .concat(process.env.HALL3_PARAM ? [{ f: 31, code: `setParam(${process.env.HALL3_PARAM.split('=').join(', ')});` }] : [])
     .concat([[120, [[9, -11.625], [6, -11.625]]], [420, [[3, -11.625], [9, -8.5]]], [780, [[9, -2.5], [6, -8.5]]], [1200, [[3, -8.5], [9, 3.5]]]].map(([f, cs]) => ({ f, code: `for (const c of ${JSON.stringify(cs)}) for (const y of [0.9, 2.2]) jobs.blast.push({ op: 'blast', x: c[0], y, z: c[1], r: 0.9, ctx: { d: [0, 0, 1], t0: performance.now() } }); pump();` }))),
     stopAt: +(process.env.HALL3_STOP || 3300), every: 60, track: 1 }, expect: 'track', quiet: 600, shots: { frames: [110, 400, 760, 1180, 1500, 2100, 2700, 3290], cam: [32, 14, -30, 2, 6, -2] } },
   still: { cfg: { script: [{ f: 120, code: 'setRadius(1.2); doBlast();' }, { f: 200, code: 'setRadius(1.2); doBlast();' }, { f: 300, code: "setRadius('ball'); fireBall();" }, { f: 420, code: 'fireBall();' }, { f: 540, code: 'fireBall();' }], stopAt: 3600, every: 60, track: 1 }, expect: 'track', quiet: 600, asleep: true, shots: { frames: [110, 130, 210, 320, 440, 560, 700, 3590], cam: [34, 9, -34, 4, 5, -6] } },

@@ -87,6 +87,8 @@ static mut SNAP: Vec<u8> = Vec::new();
     match id { 0 => g.crumb_keep = (v.max(0.0) as usize).max(2), 1 => g.rubble_keep = v.max(0.0) as usize, 2 => g.crush_depth = v.max(0.0), 3 => g.frac_max = v.max(0.0) as usize, 4 => g.struct_dt = v.max(0.0), 5 => g.spill_on = v > 0.5, 6 => g.masonry_parts = v > 0.5, 7 => g.dynamic = v > 0.5,
         // (the view asked for: the next structure step analyses every lot, so that all of them are drawn)
         8 => { g.view_want = v > 0.5; g.view_bend = v > 1.5; if g.view_want { for a in g.active.iter_mut() { *a = true; } for st in g.dynst.values_mut() { st.1.viewed = false; } } }
+        // (for measuring, game/lab/replay.cjs --param: the wear trials of 7 Dec, see Sim::no_wear and Sim::wear_jump)
+        20 => g.no_wear = v > 0.5, 21 => g.wear_jump = v > 0.5, 22 => g.wear_rate = v, 23 => g.wear_lapse = v,
         _ => {} }
 }
 #[no_mangle] pub extern "C" fn game_mesh(on: u32) { game().mesh = on != 0; }

@@ -4,17 +4,17 @@
 //   node game/lab/replay.cjs lab-results/play_hall3_jobs.json [--until F] [--then S --every MS] [--param id=v ...]
 // --until F: stop the record at frame F (60 a second). --then S: after it, S more seconds of structure checks as the
 // page sends them with nothing else happening: one every --every ms while joints wear or the structure moves
-// (default 250, the page's WEAR_EVERY), and one a second carrying the last debris loads. --param: set before the record.
+// (default 250, the page's WEAR_EVERY), and one a second carrying the last debris loads. --param: set when the record
+// ends. --lapse K: while joints wear, a check's time is K times the time since the last one (a trial).
 // Prints a line for each second: structure checks, joints failed, wearing, worn so far, moving, worst ratio.
 const fs = require('fs'), path = require('path');
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i < 0 ? d : args[i + 1]; };
 const log = JSON.parse(fs.readFileSync(args[0], 'utf8'));
-const until = +opt('--until', 1e9), then = +opt('--then', 0), every = +opt('--every', 250);
+const until = +opt('--until', 1e9), then = +opt('--then', 0), every = +opt('--every', 250), lapse = +opt('--lapse', 1);
 const params = args.map((a, i) => a === '--param' ? args[i + 1].split('=').map(Number) : null).filter(Boolean);
 (async () => {
   const E = (await WebAssembly.instantiate(fs.readFileSync(path.join(__dirname, '../../target/wasm32-unknown-unknown/release/sf_demo.wasm')), {})).instance.exports;
   const init = log.find(d => d.op === 'init'); E.game_new_kind(init.storeys, init.kind); E.game_mesh(0);
-  for (const [id, v] of params) E.set_param(id, v);
   let sec = { n: 0, failed: 0, moving: 0 }, failedAll = 0, lastRest = null, lastF = 0;
   const run = (d) => {
     let n = 0;
@@ -33,12 +33,13 @@ const params = args.map((a, i) => a === '--param' ? args[i + 1].split('=').map(N
   while (lastF >= s * 60 - 59 && s * 60 <= Math.min(until, lastF + 60)) line(s++);
   if (then) {
     // the page after the record: nothing blasts, nothing lands; the structure is checked as engine/web/worker.js pumps
+    for (const [id, v] of params) E.set_param(id, v);
     console.log(`-- the record ends at frame ${lastF}; ${then} s more with the last debris loads (${lastRest ? lastRest.length / 4 : 0} cells)`);
     let t = 0, tStruct = 0, restNext = 1000, wearNext = 0, again = true;
     for (let ms = 0; ms < then * 1000; ms += 1000 / 60) {
       let job = null;
       if (ms >= restNext) { restNext = ms + 1000; job = { op: 'structure', max: 48, dt: Math.min(1, (ms - tStruct) / 1000), rest: lastRest || [] }; }
-      else if (again || (wearNext && ms >= wearNext)) { job = { op: 'structure', max: 48, dt: Math.min(1, (ms - tStruct) / 1000) }; }
+      else if (again || (wearNext && ms >= wearNext)) { job = { op: 'structure', max: 48, dt: Math.min(1, (E.structure_wearing() > 0 ? lapse : 1) * (ms - tStruct) / 1000) }; }
       if (job) { again = false; wearNext = 0; tStruct = ms; const n = run(job); if (E.structure_wearing() > 0) wearNext = ms + every; if (E.structure_dyn(0) > 0 || n > 0 || E.last_detached() > 0) again = true; }
       if (Math.floor((ms + 1000 / 60) / 1000) > t) { t++; line(s++); }
     }
